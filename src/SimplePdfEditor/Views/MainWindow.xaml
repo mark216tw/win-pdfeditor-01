@@ -2,7 +2,8 @@
     x:Class="Com.Mark.SimplePdfEditor.Views.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:vm="using:Com.Mark.SimplePdfEditor.ViewModels">
+    xmlns:vm="using:Com.Mark.SimplePdfEditor.ViewModels"
+    xmlns:models="using:Com.Mark.SimplePdfEditor.Models">
 
     <Grid
         x:Name="RootGrid"
@@ -12,8 +13,6 @@
         Drop="RootGrid_Drop"
         KeyDown="RootGrid_KeyDown">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -29,6 +28,7 @@
                         <KeyboardAccelerator Key="O" Modifiers="Control" />
                     </MenuFlyoutItem.KeyboardAccelerators>
                 </MenuFlyoutItem>
+                <MenuFlyoutSubItem x:Name="MenuRecentFiles" x:Uid="MenuFileRecent" />
                 <MenuFlyoutItem x:Name="MenuSaveItem" x:Uid="MenuFileSave" Click="SaveFile_Click">
                     <MenuFlyoutItem.KeyboardAccelerators>
                         <KeyboardAccelerator Key="S" Modifiers="Control" />
@@ -42,6 +42,20 @@
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem x:Uid="MenuFileMerge" Click="MergeFiles_Click" />
                 <MenuFlyoutItem x:Name="MenuSplitItem" x:Uid="MenuFileSplit" Click="ExportCurrentPage_Click" />
+                <MenuFlyoutItem x:Name="MenuExportFlattenedItem" x:Uid="MenuFileExportFlattened" Click="ExportFlattenedPdf_Click" />
+                <MenuFlyoutSubItem x:Name="MenuExportImage" x:Uid="MenuFileExportImage">
+                    <MenuFlyoutItem x:Name="MenuExportPngItem" x:Uid="MenuFileExportPng" Click="ExportCurrentPagePng_Click" />
+                    <MenuFlyoutItem x:Name="MenuExportJpgItem" x:Uid="MenuFileExportJpg" Click="ExportCurrentPageJpg_Click" />
+                </MenuFlyoutSubItem>
+                <MenuFlyoutSeparator />
+                <MenuFlyoutSubItem x:Name="MenuPrint" x:Uid="MenuFilePrint">
+                    <MenuFlyoutItem x:Name="MenuPrintCurrentItem" x:Uid="MenuFilePrintCurrent" Click="PrintCurrentPage_Click">
+                        <MenuFlyoutItem.KeyboardAccelerators>
+                            <KeyboardAccelerator Key="P" Modifiers="Control" />
+                        </MenuFlyoutItem.KeyboardAccelerators>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem x:Name="MenuPrintAllItem" x:Uid="MenuFilePrintAll" Click="PrintAllPages_Click" />
+                </MenuFlyoutSubItem>
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem x:Name="MenuCloseTabItem" x:Uid="MenuFileCloseTab" Click="CloseActiveTab_Click">
                     <MenuFlyoutItem.KeyboardAccelerators>
@@ -63,6 +77,13 @@
                     </MenuFlyoutItem.KeyboardAccelerators>
                 </MenuFlyoutItem>
                 <MenuFlyoutSeparator />
+                <MenuFlyoutItem x:Name="MenuFindItem" x:Uid="MenuEditFind" Click="Find_Click">
+                    <MenuFlyoutItem.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="F" Modifiers="Control" />
+                    </MenuFlyoutItem.KeyboardAccelerators>
+                </MenuFlyoutItem>
+                <MenuFlyoutItem x:Name="MenuCopyPageTextItem" x:Uid="MenuEditCopyPageText" Click="CopyCurrentPageText_Click" />
+                <MenuFlyoutSeparator />
                 <MenuFlyoutItem x:Name="MenuClearAnnotationsItem" x:Uid="MenuEditClearPageAnnotations" Click="ClearAnnotations_Click" />
             </MenuBarItem>
 
@@ -83,11 +104,7 @@
                     </MenuFlyoutItem.KeyboardAccelerators>
                 </MenuFlyoutItem>
                 <MenuFlyoutSeparator />
-                <MenuFlyoutItem x:Uid="MenuViewToggleSidebar" Click="ToggleSidebar_Click" />
-                <MenuFlyoutSeparator />
-                <MenuFlyoutItem x:Uid="MenuViewThemeSystem" Click="ThemeSystem_Click" />
-                <MenuFlyoutItem x:Uid="MenuViewThemeLight" Click="ThemeLight_Click" />
-                <MenuFlyoutItem x:Uid="MenuViewThemeDark" Click="ThemeDark_Click" />
+                <MenuFlyoutItem x:Name="MenuViewToggleSidebarItem" x:Uid="MenuViewToggleSidebar" Click="ToggleSidebar_Click" />
             </MenuBarItem>
 
             <MenuBarItem x:Uid="MenuPage">
@@ -102,20 +119,18 @@
             </MenuBarItem>
 
             <MenuBarItem x:Uid="MenuTools">
-                <MenuFlyoutItem x:Uid="MenuToolsBrowse" Click="SelectBrowseTool_Click" />
-                <MenuFlyoutItem x:Uid="MenuToolsText" Click="SelectTextTool_Click" />
-                <MenuFlyoutItem x:Uid="MenuToolsHighlight" Click="SelectHighlightTool_Click" />
-                <MenuFlyoutItem x:Uid="MenuToolsWhiteout" Click="SelectWhiteoutTool_Click" />
-                <MenuFlyoutItem x:Uid="MenuToolsInk" Click="SelectInkTool_Click" />
-                <MenuFlyoutItem x:Uid="MenuToolsRectangle" Click="SelectRectangleTool_Click" />
-                <MenuFlyoutItem x:Uid="MenuToolsEllipse" Click="SelectEllipseTool_Click" />
-                <MenuFlyoutItem x:Uid="MenuToolsMosaic" Click="SelectMosaicTool_Click" />
-                <MenuFlyoutItem x:Name="MenuImageItem" x:Uid="MenuToolsImage" Click="InsertImageAnnotation_Click" />
+                <MenuFlyoutItem x:Name="MenuToolsBrowseItem" x:Uid="MenuToolsBrowse" Click="SelectBrowseTool_Click" IsEnabled="False" />
+                <MenuFlyoutItem x:Name="MenuToolsTextItem" x:Uid="MenuToolsText" Click="SelectTextTool_Click" IsEnabled="False" />
+                <MenuFlyoutItem x:Name="MenuToolsHighlightItem" x:Uid="MenuToolsHighlight" Click="SelectHighlightTool_Click" IsEnabled="False" />
+                <MenuFlyoutItem x:Name="MenuToolsWhiteoutItem" x:Uid="MenuToolsWhiteout" Click="SelectWhiteoutTool_Click" IsEnabled="False" />
+                <MenuFlyoutItem x:Name="MenuToolsInkItem" x:Uid="MenuToolsInk" Click="SelectInkTool_Click" IsEnabled="False" />
+                <MenuFlyoutItem x:Name="MenuToolsRectangleItem" x:Uid="MenuToolsRectangle" Click="SelectRectangleTool_Click" IsEnabled="False" />
+                <MenuFlyoutItem x:Name="MenuToolsEllipseItem" x:Uid="MenuToolsEllipse" Click="SelectEllipseTool_Click" IsEnabled="False" />
+                <MenuFlyoutItem x:Name="MenuToolsMosaicItem" x:Uid="MenuToolsMosaic" Click="SelectMosaicTool_Click" IsEnabled="False" />
+                <MenuFlyoutItem x:Name="MenuImageItem" x:Uid="MenuToolsImage" Click="InsertImageAnnotation_Click" IsEnabled="False" />
                 <MenuFlyoutSeparator />
-                <MenuFlyoutItem x:Name="MenuWatermarkItem" x:Uid="MenuToolsWatermark" Click="AddWatermark_Click" />
-                <MenuFlyoutItem x:Name="MenuPageNumbersItem" x:Uid="MenuToolsPageNumbers" Click="AddPageNumbers_Click" />
-                <MenuFlyoutSeparator />
-                <MenuFlyoutItem x:Uid="MenuToolsSettings" Click="Settings_Click" />
+                <MenuFlyoutItem x:Name="MenuWatermarkItem" x:Uid="MenuToolsWatermark" Click="AddWatermark_Click" IsEnabled="False" />
+                <MenuFlyoutItem x:Name="MenuPageNumbersItem" x:Uid="MenuToolsPageNumbers" Click="AddPageNumbers_Click" IsEnabled="False" />
             </MenuBarItem>
 
             <MenuBarItem x:Uid="MenuHelp">
@@ -203,45 +218,49 @@
                     <!-- 第一層：群組 3 - 瀏覽與常用標註 -->
                     <AppBarToggleButton
                         x:Name="ToolbarBrowseToggle"
+                        IsEnabled="False"
                         x:Uid="ToolbarBrowse"
                         AutomationProperties.Name="瀏覽與選取模式"
                         Click="SelectBrowseTool_Click"
                         IsChecked="True"
                         Style="{StaticResource ToolbarAppBarToggleButtonStyle}"
-                        ToolTipService.ToolTip="瀏覽／選取再編輯（左鍵拖曳平移）">
+                        ToolTipService.ToolTip="瀏覽／選取再編輯（V，左鍵拖曳平移）">
                         <AppBarToggleButton.Icon>
                             <PathIcon Data="M 3,1 L 3,13.5 L 6.2,10.5 L 8.6,15 L 10.4,14.1 L 8,9.6 L 12.2,9.6 Z" />
                         </AppBarToggleButton.Icon>
                     </AppBarToggleButton>
                     <AppBarToggleButton
                         x:Name="ToolbarTextToggle"
+                        IsEnabled="False"
                         x:Uid="ToolbarText"
                         AutomationProperties.Name="文字方塊工具"
                         Click="SelectTextTool_Click"
                         Style="{StaticResource ToolbarAppBarToggleButtonStyle}"
-                        ToolTipService.ToolTip="文字方塊（點擊頁面新增）">
+                        ToolTipService.ToolTip="文字方塊（T，點擊頁面新增）">
                         <AppBarToggleButton.Icon>
                             <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE8D2;" />
                         </AppBarToggleButton.Icon>
                     </AppBarToggleButton>
                     <AppBarToggleButton
                         x:Name="ToolbarHighlightToggle"
+                        IsEnabled="False"
                         x:Uid="ToolbarHighlight"
                         AutomationProperties.Name="螢光筆工具"
                         Click="SelectHighlightTool_Click"
                         Style="{StaticResource ToolbarAppBarToggleButtonStyle}"
-                        ToolTipService.ToolTip="螢光筆（按住拖曳繪製）">
+                        ToolTipService.ToolTip="螢光筆（H，按住拖曳繪製）">
                         <AppBarToggleButton.Icon>
                             <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE7E6;" />
                         </AppBarToggleButton.Icon>
                     </AppBarToggleButton>
                     <AppBarToggleButton
                         x:Name="ToolbarInkToggle"
+                        IsEnabled="False"
                         x:Uid="ToolbarInk"
                         AutomationProperties.Name="手繪畫筆工具"
                         Click="SelectInkTool_Click"
                         Style="{StaticResource ToolbarAppBarToggleButtonStyle}"
-                        ToolTipService.ToolTip="手繪畫筆（按住拖曳繪製）">
+                        ToolTipService.ToolTip="手繪畫筆（N，按住拖曳繪製）">
                         <AppBarToggleButton.Icon>
                             <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE929;" />
                         </AppBarToggleButton.Icon>
@@ -252,7 +271,7 @@
                         AutomationProperties.Name="插入圖片與電子簽名"
                         Click="InsertImageAnnotation_Click"
                         Style="{StaticResource ToolbarAppBarButtonStyle}"
-                        ToolTipService.ToolTip="圖片／電子簽名（點擊立即選擇檔案）">
+                        ToolTipService.ToolTip="圖片／電子簽名（I，點擊立即選擇檔案）">
                         <AppBarButton.Icon>
                             <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE8B9;" />
                         </AppBarButton.Icon>
@@ -262,11 +281,12 @@
                     <!-- 第一層：群組 4 - 形狀與遮罩 -->
                     <AppBarToggleButton
                         x:Name="ToolbarRectangleToggle"
+                        IsEnabled="False"
                         x:Uid="ToolbarRectangle"
                         AutomationProperties.Name="矩形外框工具"
                         Click="SelectRectangleTool_Click"
                         Style="{StaticResource ToolbarAppBarToggleButtonStyle}"
-                        ToolTipService.ToolTip="矩形外框（按住拖曳繪製）">
+                        ToolTipService.ToolTip="矩形外框（R，按住拖曳繪製）">
                         <AppBarToggleButton.Icon>
                             <PathIcon
                                 Width="16"
@@ -278,22 +298,30 @@
                     </AppBarToggleButton>
                     <AppBarToggleButton
                         x:Name="ToolbarEllipseToggle"
+                        IsEnabled="False"
                         x:Uid="ToolbarEllipse"
                         AutomationProperties.Name="橢圓外框工具"
                         Click="SelectEllipseTool_Click"
                         Style="{StaticResource ToolbarAppBarToggleButtonStyle}"
-                        ToolTipService.ToolTip="橢圓外框（按住拖曳繪製）">
+                        ToolTipService.ToolTip="橢圓外框（O，按住拖曳繪製）">
                         <AppBarToggleButton.Icon>
                             <PathIcon
                                 Width="16"
                                 Height="16"
                                 HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                Data="F0 M 2,8 A 6,5 0 1 1 14,8 A 6,5 0 1 1 2,8 Z M 3.5,8 A 4.5,3.5 0 1 0 12.5,8 A 4.5,3.5 0 1 0 3.5,8 Z" />
+                                VerticalAlignment="Center">
+                                <PathIcon.Data>
+                                    <GeometryGroup FillRule="EvenOdd">
+                                        <EllipseGeometry Center="8,8" RadiusX="5.5" RadiusY="4.5" />
+                                        <EllipseGeometry Center="8,8" RadiusX="3.5" RadiusY="2.5" />
+                                    </GeometryGroup>
+                                </PathIcon.Data>
+                            </PathIcon>
                         </AppBarToggleButton.Icon>
                     </AppBarToggleButton>
                     <AppBarToggleButton
                         x:Name="ToolbarMosaicToggle"
+                        IsEnabled="False"
                         x:Uid="ToolbarMosaic"
                         AutomationProperties.Name="馬賽克工具"
                         Click="SelectMosaicTool_Click"
@@ -309,11 +337,12 @@
                     </AppBarToggleButton>
                     <AppBarToggleButton
                         x:Name="ToolbarWhiteoutToggle"
+                        IsEnabled="False"
                         x:Uid="ToolbarWhiteout"
                         AutomationProperties.Name="白色遮罩工具"
                         Click="SelectWhiteoutTool_Click"
                         Style="{StaticResource ToolbarAppBarToggleButtonStyle}"
-                        ToolTipService.ToolTip="白色遮罩（按住拖曳繪製）">
+                        ToolTipService.ToolTip="白色遮罩（W，按住拖曳繪製）">
                         <AppBarToggleButton.Icon>
                             <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE75C;" />
                         </AppBarToggleButton.Icon>
@@ -325,7 +354,7 @@
                         Click="DeleteSelectedAnnotation_Click"
                         IsEnabled="False"
                         Style="{StaticResource ToolbarAppBarButtonStyle}"
-                        ToolTipService.ToolTip="刪除選取標註">
+                        ToolTipService.ToolTip="刪除選取標註 (Delete)">
                         <AppBarButton.Icon>
                             <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE74D;" />
                         </AppBarButton.Icon>
@@ -355,6 +384,100 @@
                             <PathIcon Data="M 11.8,12.3 A 5.4,5.4 0 1 1 11.8,4.7 L 13.4,3.1 L 13.4,7.2 L 9.3,7.2 L 10.8,5.7 A 4,4 0 1 0 10.8,11.3 Z" />
                         </AppBarButton.Icon>
                     </AppBarButton>
+
+                    <!-- 第一層：依目前工具顯示的標註屬性 -->
+                    <AppBarSeparator x:Name="ColorStyleSeparator" Visibility="Collapsed" />
+                    <AppBarElementContainer x:Name="ColorStyleContainer" Visibility="Collapsed">
+                        <Button
+                            x:Name="ColorPickerButton"
+                            AutomationProperties.Name="選擇顏色"
+                            ToolTipService.ToolTip="選擇顏色"
+                            Width="44"
+                            Height="32"
+                            Padding="0"
+                            Background="Transparent"
+                            BorderThickness="0">
+                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <Border
+                                    x:Name="CurrentColorSwatch"
+                                    Width="20"
+                                    Height="20"
+                                    CornerRadius="10"
+                                    BorderBrush="{ThemeResource AppBorderBrush}"
+                                    BorderThickness="1" />
+                                <FontIcon
+                                    FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                    Glyph="&#xE70D;"
+                                    FontSize="10"
+                                    VerticalAlignment="Center" />
+                            </StackPanel>
+                            <Button.Flyout>
+                                <Flyout x:Name="ColorPickerFlyout" Placement="Bottom">
+                                    <StackPanel Spacing="8">
+                                        <TextBlock x:Uid="StyleBarColorFlyoutTitle" Style="{StaticResource AppCaptionTextStyle}" />
+                                        <Grid x:Name="ColorPaletteGrid" ColumnSpacing="8" RowSpacing="8" />
+                                    </StackPanel>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
+                    </AppBarElementContainer>
+
+                    <AppBarSeparator x:Name="FontStyleSeparator" Visibility="Collapsed" />
+                    <AppBarElementContainer x:Name="FontStyleContainer" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <TextBlock x:Uid="StyleBarFontSizeLabel" Style="{StaticResource AppCaptionTextStyle}" VerticalAlignment="Center" />
+                            <ComboBox
+                                x:Name="FontSizeComboBox"
+                                AutomationProperties.Name="字體大小"
+                                Width="104"
+                                MinHeight="32"
+                                SelectionChanged="FontSizeComboBox_SelectionChanged" />
+                            <ToggleButton
+                                x:Name="BoldToggleButton"
+                                x:Uid="StyleBarBoldToggle"
+                                AutomationProperties.Name="粗體"
+                                Click="BoldToggleButton_Click"
+                                MinWidth="36"
+                                Height="32"
+                                Padding="8,0"
+                                FontWeight="Bold" />
+                        </StackPanel>
+                    </AppBarElementContainer>
+
+                    <AppBarSeparator x:Name="StrokeStyleSeparator" Visibility="Collapsed" />
+                    <AppBarElementContainer x:Name="StrokeStyleContainer" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <TextBlock x:Uid="StyleBarStrokeLabel" Style="{StaticResource AppCaptionTextStyle}" VerticalAlignment="Center" />
+                            <ComboBox
+                                x:Name="StrokeThicknessComboBox"
+                                AutomationProperties.Name="筆畫線寬"
+                                Width="76"
+                                MinHeight="32"
+                                SelectionChanged="StrokeThicknessComboBox_SelectionChanged" />
+                        </StackPanel>
+                    </AppBarElementContainer>
+
+                    <AppBarSeparator x:Name="AnnotationActionsSeparator" Visibility="Collapsed" />
+                    <AppBarElementContainer x:Name="AnnotationActionsContainer" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <Button
+                                x:Name="EditSelectedTextButton"
+                                x:Uid="StyleBarEditTextButton"
+                                AutomationProperties.Name="編輯選取文字"
+                                Click="EditSelectedText_Click"
+                                Height="32"
+                                Padding="8,0"
+                                Visibility="Collapsed" />
+                            <Button
+                                x:Name="ReplaceSelectedImageButton"
+                                x:Uid="StyleBarReplaceImageButton"
+                                AutomationProperties.Name="更換選取圖片"
+                                Click="ReplaceSelectedImage_Click"
+                                Height="32"
+                                Padding="8,0"
+                                Visibility="Collapsed" />
+                        </StackPanel>
+                    </AppBarElementContainer>
 
                     <!-- 第二層：次要與進階工具（點擊「...」展開） -->
                     <CommandBar.SecondaryCommands>
@@ -456,7 +579,7 @@
                         </AppBarButton>
                         <AppBarButton
                             x:Uid="ToolbarSettings"
-                            AutomationProperties.Name="設定與檔案關聯"
+                            AutomationProperties.Name="偏好設定"
                             Click="Settings_Click">
                             <AppBarButton.Icon>
                                 <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE713;" />
@@ -465,238 +588,27 @@
                     </CommandBar.SecondaryCommands>
                 </CommandBar>
 
-                <!-- 右側翻頁與縮放快捷控制 -->
-                <StackPanel
-                    Grid.Column="1"
-                    Orientation="Horizontal"
-                    Spacing="2"
-                    VerticalAlignment="Center">
-                    <Button
-                        x:Name="PrevPageButton"
-                        x:Uid="ToolbarPrevPage"
-                        AutomationProperties.Name="上一頁"
-                        Click="PrevPage_Click"
-                        Content="‹"
-                        Width="28"
-                        Height="28"
-                        Padding="0" />
-                    <Button
-                        x:Name="PageJumpButton"
-                        x:Uid="ToolbarPageIndicator"
-                        AutomationProperties.Name="跳到指定頁面"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        Padding="6,0"
-                        MinWidth="0"
-                        Height="28">
-                        <TextBlock
-                            x:Name="PageIndicatorText"
-                            Style="{StaticResource AppBodyTextStyle}"
-                            Text="0 / 0"
-                            VerticalAlignment="Center"
-                            Margin="2,0" />
-                        <Button.Flyout>
-                            <Flyout
-                                x:Name="PageJumpFlyout"
-                                Opening="PageJumpFlyout_Opening"
-                                Placement="Top">
-                                <StackPanel Spacing="8" MinWidth="160">
-                                    <TextBlock x:Uid="PageJumpHeader" Style="{StaticResource AppSubtitleTextStyle}" />
-                                    <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
-                                        <ListView
-                                            x:Name="PageJumpListView"
-                                            SelectionMode="None"
-                                            IsItemClickEnabled="True"
-                                            ItemClick="PageJumpListView_ItemClick">
-                                            <ListView.ItemTemplate>
-                                                <DataTemplate>
-                                                    <TextBlock
-                                                        Text="{Binding}"
-                                                        Style="{StaticResource AppBodyTextStyle}"
-                                                        VerticalAlignment="Center" />
-                                                </DataTemplate>
-                                            </ListView.ItemTemplate>
-                                        </ListView>
-                                    </ScrollViewer>
-                                </StackPanel>
-                            </Flyout>
-                        </Button.Flyout>
-                    </Button>
-                    <Button
-                        x:Name="NextPageButton"
-                        x:Uid="ToolbarNextPage"
-                        AutomationProperties.Name="下一頁"
-                        Click="NextPage_Click"
-                        Content="›"
-                        Width="28"
-                        Height="28"
-                        Padding="0" />
-                    <Border Style="{StaticResource ToolbarSeparatorStyle}" />
-                    <Button
-                        x:Name="ZoomOutButton"
-                        x:Uid="ToolbarZoomOut"
-                        AutomationProperties.Name="縮小"
-                        Click="ZoomOut_Click"
-                        Content="−"
-                        Width="28"
-                        Height="28"
-                        Padding="0" />
-                    <Button
-                        x:Name="FitToWidthButton"
-                        x:Uid="ToolbarZoomFitWidth"
-                        AutomationProperties.Name="符合寬度"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        Click="FitToWindow_Click"
-                        Height="28"
-                        MinWidth="0"
-                        Padding="4,0"
-                        ToolTipService.ToolTip="符合寬度">
-                        <TextBlock
-                            x:Name="ZoomPercentText"
-                            Style="{StaticResource AppBodyTextStyle}"
-                            Text="100%"
-                            Width="48"
-                            TextAlignment="Center"
-                            VerticalAlignment="Center" />
-                    </Button>
-                    <Button
-                        x:Name="ZoomInButton"
-                        x:Uid="ToolbarZoomIn"
-                        AutomationProperties.Name="放大"
-                        Click="ZoomIn_Click"
-                        Content="+"
-                        Width="28"
-                        Height="28"
-                        Padding="0" />
-                </StackPanel>
             </Grid>
         </Border>
 
-        <!-- 3. 浮動上下文標註屬性列（僅在啟用編輯工具時顯示） -->
-        <Border
-            x:Name="AnnotationStyleBar"
-            Grid.Row="2"
-            Background="{ThemeResource AppSidebarBrush}"
-            BorderBrush="{ThemeResource AppBorderBrush}"
-            BorderThickness="0,0,0,1"
-            Padding="12,6"
-            Visibility="Collapsed">
-            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                <StackPanel
-                    x:Name="ColorStyleGroup"
-                    Orientation="Horizontal"
-                    VerticalAlignment="Center">
-                    <Button
-                        x:Name="ColorPickerButton"
-                        AutomationProperties.Name="選擇顏色"
-                        ToolTipService.ToolTip="選擇顏色"
-                        Width="44"
-                        Height="32"
-                        Padding="0"
-                        Background="Transparent"
-                        BorderThickness="0">
-                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" HorizontalAlignment="Center">
-                            <Border
-                                x:Name="CurrentColorSwatch"
-                                Width="20"
-                                Height="20"
-                                CornerRadius="10"
-                                BorderBrush="{ThemeResource AppBorderBrush}"
-                                BorderThickness="1" />
-                            <FontIcon
-                                FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                                Glyph="&#xE70D;"
-                                FontSize="10"
-                                VerticalAlignment="Center" />
-                        </StackPanel>
-                        <Button.Flyout>
-                            <Flyout x:Name="ColorPickerFlyout" Placement="Bottom">
-                                <StackPanel Spacing="8">
-                                    <TextBlock x:Uid="StyleBarColorFlyoutTitle" Style="{StaticResource AppCaptionTextStyle}" />
-                                    <Grid x:Name="ColorPaletteGrid" ColumnSpacing="8" RowSpacing="8" />
-                                </StackPanel>
-                            </Flyout>
-                        </Button.Flyout>
-                    </Button>
-                </StackPanel>
-
-                <StackPanel
-                    x:Name="FontStyleGroup"
-                    Orientation="Horizontal"
-                    Spacing="8"
-                    VerticalAlignment="Center"
-                    Visibility="Collapsed">
-                    <Border x:Name="FontGroupSeparator" Style="{StaticResource ToolbarSeparatorStyle}" />
-                    <TextBlock x:Uid="StyleBarFontSizeLabel" Style="{StaticResource AppCaptionTextStyle}" VerticalAlignment="Center" />
-                    <ComboBox
-                        x:Name="FontSizeComboBox"
-                        AutomationProperties.Name="字體大小"
-                        Width="104"
-                        MinHeight="32"
-                        SelectionChanged="FontSizeComboBox_SelectionChanged" />
-                    <ToggleButton
-                        x:Name="BoldToggleButton"
-                        x:Uid="StyleBarBoldToggle"
-                        AutomationProperties.Name="粗體"
-                        Click="BoldToggleButton_Click"
-                        MinWidth="36"
-                        Height="32"
-                        Padding="8,0"
-                        FontWeight="Bold" />
-                </StackPanel>
-
-                <StackPanel
-                    x:Name="StrokeStyleGroup"
-                    Orientation="Horizontal"
-                    Spacing="8"
-                    VerticalAlignment="Center"
-                    Visibility="Collapsed">
-                    <Border x:Name="StrokeGroupSeparator" Style="{StaticResource ToolbarSeparatorStyle}" />
-                    <TextBlock x:Uid="StyleBarStrokeLabel" Style="{StaticResource AppCaptionTextStyle}" VerticalAlignment="Center" />
-                    <ComboBox
-                        x:Name="StrokeThicknessComboBox"
-                        AutomationProperties.Name="筆畫線寬"
-                        Width="76"
-                        SelectionChanged="StrokeThicknessComboBox_SelectionChanged" />
-                </StackPanel>
-
-                <StackPanel
-                    x:Name="AnnotationActionsGroup"
-                    Orientation="Horizontal"
-                    Spacing="8"
-                    VerticalAlignment="Center"
-                    Visibility="Collapsed">
-                    <Border x:Name="SelectedAnnotationActionsSeparator" Style="{StaticResource ToolbarSeparatorStyle}" />
-                    <Button
-                        x:Name="EditSelectedTextButton"
-                        x:Uid="StyleBarEditTextButton"
-                        AutomationProperties.Name="編輯選取文字"
-                        Click="EditSelectedText_Click"
-                        Visibility="Collapsed" />
-                    <Button
-                        x:Name="ReplaceSelectedImageButton"
-                        x:Uid="StyleBarReplaceImageButton"
-                        AutomationProperties.Name="更換選取圖片"
-                        Click="ReplaceSelectedImage_Click"
-                        Visibility="Collapsed" />
-                </StackPanel>
-            </StackPanel>
-        </Border>
-
-        <!-- 4. 提示訊息條 -->
+        <!-- 3. 提示訊息條（覆蓋式，不推擠工作區版面） -->
         <InfoBar
             x:Name="StatusInfoBar"
             Grid.Row="3"
+            Canvas.ZIndex="20"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Top"
+            MaxWidth="720"
+            MinWidth="320"
             IsClosable="True"
             IsOpen="False"
             Margin="12,8,12,0"
             Closed="StatusInfoBar_Closed" />
 
-        <!-- 5. 多分頁列 -->
+        <!-- 3. 多分頁列 -->
         <TabView
             x:Name="DocumentTabView"
-            Grid.Row="4"
+            Grid.Row="2"
             AddTabButtonClick="DocumentTabView_AddTabButtonClick"
             IsAddTabButtonVisible="True"
             SelectionChanged="DocumentTabView_SelectionChanged"
@@ -720,8 +632,8 @@
             </TabView.Resources>
         </TabView>
 
-        <!-- 6. 主工作區 -->
-        <Grid Grid.Row="5">
+        <!-- 4. 主工作區 -->
+        <Grid Grid.Row="3">
             <!-- 空狀態歡迎畫面 -->
             <Border
                 x:Name="EmptyStatePanel"
@@ -783,7 +695,13 @@
                         <ListView
                             x:Name="ThumbnailListView"
                             Grid.Row="1"
-                            SelectionMode="Single"
+                            SelectionMode="Extended"
+                            CanReorderItems="True"
+                            CanDragItems="True"
+                            AllowDrop="True"
+                            DragItemsStarting="ThumbnailListView_DragItemsStarting"
+                            DragItemsCompleted="ThumbnailListView_DragItemsCompleted"
+                            RightTapped="ThumbnailListView_RightTapped"
                             SelectionChanged="ThumbnailListView_SelectionChanged"
                             Padding="8,4,8,12">
                             <ListView.ItemTemplate>
@@ -848,11 +766,151 @@
                             Padding="0" />
                     </Grid>
                 </ScrollViewer>
+
+                <!-- 頁面瀏覽模式：全部頁面縮圖 -->
+                <Grid
+                    x:Name="PageBrowserPanel"
+                    Grid.ColumnSpan="2"
+                    Background="{ThemeResource AppCanvasBackgroundBrush}"
+                    Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Border
+                        Grid.Row="0"
+                        Background="{ThemeResource AppSidebarBrush}"
+                        BorderBrush="{ThemeResource AppBorderBrush}"
+                        BorderThickness="0,0,0,1"
+                        Padding="16,10">
+                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                            <TextBlock
+                                x:Uid="PageBrowserHeader"
+                                Style="{StaticResource AppSubtitleTextStyle}"
+                                VerticalAlignment="Center" />
+                            <TextBlock
+                                x:Uid="PageBrowserHint"
+                                Style="{StaticResource AppCaptionTextStyle}"
+                                VerticalAlignment="Center"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                    <GridView
+                        x:Name="PageBrowserGridView"
+                        Grid.Row="1"
+                        SelectionMode="Single"
+                        IsItemClickEnabled="False"
+                        CanReorderItems="True"
+                        CanDragItems="True"
+                        AllowDrop="True"
+                        DragItemsStarting="PageBrowserGridView_DragItemsStarting"
+                        DragItemsCompleted="PageBrowserGridView_DragItemsCompleted"
+                        SelectionChanged="PageBrowserGridView_SelectionChanged"
+                        Padding="12,8,12,16"
+                        ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                        ScrollViewer.VerticalScrollBarVisibility="Auto">
+                        <GridView.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <ItemsWrapGrid
+                                    Orientation="Horizontal"
+                                    ItemWidth="204"
+                                    ItemHeight="268" />
+                            </ItemsPanelTemplate>
+                        </GridView.ItemsPanel>
+                        <GridView.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PageThumbnailViewModel">
+                                <Border
+                                    Style="{StaticResource AppCardBorderStyle}"
+                                    Width="180"
+                                    Height="244"
+                                    Padding="8"
+                                    AutomationProperties.Name="{x:Bind PageLabel, Mode=OneWay}"
+                                    DoubleTapped="PageBrowserItem_DoubleTapped">
+                                    <StackPanel Spacing="6" HorizontalAlignment="Center">
+                                        <Border
+                                            Background="{ThemeResource AppPagePaperBrush}"
+                                            BorderBrush="{ThemeResource AppBorderBrush}"
+                                            BorderThickness="1"
+                                            Width="156"
+                                            Height="196">
+                                            <Image
+                                                Source="{x:Bind ThumbnailImage, Mode=OneWay}"
+                                                Stretch="Uniform" />
+                                        </Border>
+                                        <TextBlock
+                                            Text="{x:Bind PageLabel, Mode=OneWay}"
+                                            Style="{StaticResource AppCaptionTextStyle}"
+                                            HorizontalAlignment="Center" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </GridView.ItemTemplate>
+                    </GridView>
+                </Grid>
             </Grid>
+
+            <!-- 搜尋列（覆蓋於工作區右上方） -->
+            <Border
+                x:Name="SearchPanel"
+                Grid.Row="5"
+                Canvas.ZIndex="15"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                Margin="0,12,20,0"
+                Style="{StaticResource AppCardBorderStyle}"
+                Padding="8"
+                Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <TextBox
+                        x:Name="SearchTextBox"
+                        x:Uid="SearchBox"
+                        Width="220"
+                        MinHeight="32"
+                        KeyDown="SearchTextBox_KeyDown"
+                        TextChanged="SearchTextBox_TextChanged" />
+                    <TextBlock
+                        x:Name="SearchResultText"
+                        Style="{StaticResource AppCaptionTextStyle}"
+                        VerticalAlignment="Center"
+                        MinWidth="94"
+                        TextAlignment="Center" />
+                    <Button
+                        x:Name="SearchPrevButton"
+                        x:Uid="SearchPrevButton"
+                        Click="SearchPrev_Click"
+                        Width="32"
+                        Height="32"
+                        Padding="0"
+                        IsEnabled="False" />
+                    <Button
+                        x:Name="SearchNextButton"
+                        x:Uid="SearchNextButton"
+                        Click="SearchNext_Click"
+                        Width="32"
+                        Height="32"
+                        Padding="0"
+                        IsEnabled="False" />
+                    <Button
+                        x:Name="CopyPageTextButton"
+                        x:Uid="SearchCopyPageTextButton"
+                        Click="CopyCurrentPageText_Click"
+                        Height="32"
+                        Padding="8,0" />
+                    <Button
+                        x:Name="CloseSearchButton"
+                        x:Uid="SearchCloseButton"
+                        Click="CloseSearch_Click"
+                        Width="32"
+                        Height="32"
+                        Padding="0" />
+                </StackPanel>
+            </Border>
 
             <!-- 載入中遮罩 -->
             <Grid
                 x:Name="LoadingOverlay"
+                Grid.Row="5"
+                Canvas.ZIndex="25"
                 Background="{ThemeResource AppSurfaceBrush}"
                 Opacity="0.85"
                 Visibility="Collapsed">
@@ -863,13 +921,13 @@
             </Grid>
         </Grid>
 
-        <!-- 7. 底部狀態列 -->
+        <!-- 5. 底部狀態列 -->
         <Border
-            Grid.Row="6"
+            Grid.Row="4"
             Background="{ThemeResource AppStatusBarBrush}"
             BorderBrush="{ThemeResource AppBorderBrush}"
             BorderThickness="0,1,0,0"
-            Padding="12,6">
+            Padding="12,2">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -879,12 +937,134 @@
                     x:Name="StatusMessageText"
                     Grid.Column="0"
                     Style="{StaticResource AppCaptionTextStyle}"
-                    VerticalAlignment="Center" />
-                <TextBlock
-                    x:Name="ToolHintText"
+                    VerticalAlignment="Center"
+                    TextTrimming="CharacterEllipsis" />
+                <StackPanel
                     Grid.Column="1"
-                    Style="{StaticResource AppCaptionTextStyle}"
-                    VerticalAlignment="Center" />
+                    Orientation="Horizontal"
+                    Spacing="2"
+                    VerticalAlignment="Center">
+                    <ToggleButton
+                        x:Name="ViewModeToggleButton"
+                        AutomationProperties.Name="切換至頁面瀏覽"
+                        ToolTipService.ToolTip="切換至頁面瀏覽"
+                        Click="ViewModeToggle_Click"
+                        Width="28"
+                        Height="24"
+                        Padding="0">
+                        <Grid Width="16" Height="16">
+                            <PathIcon
+                                x:Name="StandardViewModeIcon"
+                                Width="16"
+                                Height="16"
+                                Data="F0 M 3,1.5 L 10,1.5 L 13,4.5 L 13,14.5 L 3,14.5 Z" />
+                            <PathIcon
+                                x:Name="PageBrowserViewModeIcon"
+                                Width="16"
+                                Height="16"
+                                Visibility="Collapsed"
+                                Data="F0 M 2,2 L 7,2 L 7,7 L 2,7 Z M 9,2 L 14,2 L 14,7 L 9,7 Z M 2,9 L 7,9 L 7,14 L 2,14 Z M 9,9 L 14,9 L 14,14 L 9,14 Z" />
+                        </Grid>
+                    </ToggleButton>
+                    <Button
+                        x:Name="PrevPageButton"
+                        x:Uid="ToolbarPrevPage"
+                        AutomationProperties.Name="上一頁"
+                        Click="PrevPage_Click"
+                        Content="‹"
+                        Width="24"
+                        Height="24"
+                        Padding="0" />
+                    <Button
+                        x:Name="PageJumpButton"
+                        x:Uid="ToolbarPageIndicator"
+                        AutomationProperties.Name="跳到指定頁面"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Padding="6,0"
+                        MinWidth="0"
+                        Height="24">
+                        <TextBlock
+                            x:Name="PageIndicatorText"
+                            Style="{StaticResource AppBodyTextStyle}"
+                            Text="0 / 0"
+                            VerticalAlignment="Center"
+                            Margin="2,0" />
+                        <Button.Flyout>
+                            <Flyout
+                                x:Name="PageJumpFlyout"
+                                Opening="PageJumpFlyout_Opening"
+                                Placement="Top">
+                                <StackPanel Spacing="8" MinWidth="160">
+                                    <TextBlock x:Uid="PageJumpHeader" Style="{StaticResource AppSubtitleTextStyle}" />
+                                    <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
+                                        <ListView
+                                            x:Name="PageJumpListView"
+                                            SelectionMode="None"
+                                            IsItemClickEnabled="True"
+                                            ItemClick="PageJumpListView_ItemClick">
+                                            <ListView.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock
+                                                        Text="{Binding}"
+                                                        Style="{StaticResource AppBodyTextStyle}"
+                                                        VerticalAlignment="Center" />
+                                                </DataTemplate>
+                                            </ListView.ItemTemplate>
+                                        </ListView>
+                                    </ScrollViewer>
+                                </StackPanel>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
+                    <Button
+                        x:Name="NextPageButton"
+                        x:Uid="ToolbarNextPage"
+                        AutomationProperties.Name="下一頁"
+                        Click="NextPage_Click"
+                        Content="›"
+                        Width="24"
+                        Height="24"
+                        Padding="0" />
+                    <Border Style="{StaticResource ToolbarSeparatorStyle}" />
+                    <Button
+                        x:Name="ZoomOutButton"
+                        x:Uid="ToolbarZoomOut"
+                        AutomationProperties.Name="縮小"
+                        Click="ZoomOut_Click"
+                        Content="−"
+                        Width="24"
+                        Height="24"
+                        Padding="0" />
+                    <Button
+                        x:Name="FitToWidthButton"
+                        x:Uid="ToolbarZoomFitWidth"
+                        AutomationProperties.Name="符合寬度"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Click="FitToWindow_Click"
+                        Height="24"
+                        MinWidth="0"
+                        Padding="4,0"
+                        ToolTipService.ToolTip="符合寬度">
+                        <TextBlock
+                            x:Name="ZoomPercentText"
+                            Style="{StaticResource AppBodyTextStyle}"
+                            Text="100%"
+                            Width="44"
+                            TextAlignment="Center"
+                            VerticalAlignment="Center" />
+                    </Button>
+                    <Button
+                        x:Name="ZoomInButton"
+                        x:Uid="ToolbarZoomIn"
+                        AutomationProperties.Name="放大"
+                        Click="ZoomIn_Click"
+                        Content="+"
+                        Width="24"
+                        Height="24"
+                        Padding="0" />
+                </StackPanel>
             </Grid>
         </Border>
     </Grid>

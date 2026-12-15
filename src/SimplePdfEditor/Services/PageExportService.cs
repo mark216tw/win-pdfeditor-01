@@ -1,0 +1,171 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices.WindowsRuntime;
+using Com.Mark.SimplePdfEditor.Models;
+using Microsoft.Extensions.Logging;
+using Windows.Graphics.Imaging;
+using Windows.Storage.Streams;
+
+namespace Com.Mark.SimplePdfEditor.Services;
+
+public sealed class PageExportService : IPageExportService
+{
+    private readonly IPdfEditService _pdfEditService;
+    private readonly IPdfRenderService _pdfRenderService;
+    private readonly ILogger<PageExportService> _logger;
+
+    public PageExportService(
+        IPdfEditService pdfEditService,
+        IPdfRenderService pdfRenderService,
+        ILogger<PageExportService> logger)
+    {
+        _pdfEditService = pdfEditService;
+        _pdfRenderService = pdfRenderService;
+        _logger = logger;
+    }
+
+    public async Task ExportPageImageAsync(
+        PdfPageModel page,
+        string outputPath,
+        bool asJpeg,
+        uint widthPixels = 1800,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        if (string.IsNullOrWhiteSpace(outputPath))
+        {
+            throw new ArgumentException("必須指定輸出檔案路徑。", nameof(outputPath));
+        }
+
+        var tempDir = CreateTempDirectory();
+        var tempPdf = Path.Combine(tempDir, "page.pdf");
+        try
+        {
+            await _pdfEditService.SaveDocumentAsync(
+                [page],
+                tempPdf,
+                cancellationToken,
+                flattenAnnotations: true).ConfigureAwait(false);
+
+            var pngBytes = await _pdfRenderService.RenderPageAsync(
+                tempPdf,
+                0,
+                widthPixels,
+                cancellationToken).ConfigureAwait(false);
+            if (pngBytes is null || pngBytes.Length == 0)
+            {
+                throw new InvalidOperationException("無法渲染頁面影像。");
+            }
+
+            var outputBytes = asJpeg
+                ? await ConvertPngToJpegAsync(pngBytes, cancellationToken).ConfigureAwait(false)
+                : pngBytes;
+
+            var directory = Path.GetDirectoryName(outputPath);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            await File.WriteAllBytesAsync(outputPath, outputBytes, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _pdfRenderService.InvalidateFile(tempPdf);
+            TryDeleteDirectory(tempDir);
+        }
+    }
+
+    public async Task<string> CreatePrintPdfAsync(
+        IReadOnlyList<PdfPageModel> pages,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(pages);
+        if (pages.Count == 0)
+        {
+            throw new InvalidOperationException("沒有可列印的頁面。");
+        }
+
+        var tempDir = CreateTempDirectory();
+        var tempPdf = Path.Combine(tempDir, "print.pdf");
+        await _pdfEditService.SaveDocumentAsync(
+            pages,
+            tempPdf,
+            cancellationToken,
+            flattenAnnotations: true).ConfigureAwait(false);
+        return tempPdf;
+    }
+
+    public async Task PrintAsync(
+        IReadOnlyList<PdfPageModel> pages,
+        CancellationToken cancellationToken = default)
+    {
+        var tempPdf = await CreatePrintPdfAsync(pages, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        try
+        {
+            var startInfo = new ProcessStartInfo(tempPdf)
+            {
+                UseShellExecute = true,
+                Verb = "print"
+            };
+            Process.Start(startInfo);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "啟動系統列印失敗：{PrintPdf}", tempPdf);
+            throw new InvalidOperationException("無法啟動系統列印，請確認 Windows 已設定預設 PDF 檢視器。", ex);
+        }
+    }
+
+    private static async Task<byte[]> ConvertPngToJpegAsync(byte[] pngBytes, CancellationToken cancellationToken)
+    {
+        using var inputStream = new InMemoryRandomAccessStream();
+        using (var writer = new DataWriter(inputStream.GetOutputStreamAt(0)))
+        {
+            writer.WriteBytes(pngBytes);
+            await writer.StoreAsync().AsTask(cancellationToken).ConfigureAwait(false);
+            writer.DetachStream();
+        }
+
+        inputStream.Seek(0);
+        var decoder = await BitmapDecoder.CreateAsync(inputStream).AsTask(cancellationToken).ConfigureAwait(false);
+        using var softwareBitmap = await decoder.GetSoftwareBitmapAsync().AsTask(cancellationToken).ConfigureAwait(false);
+
+        using var outputStream = new InMemoryRandomAccessStream();
+        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.JpegEncoderId, outputStream)
+            .AsTask(cancellationToken)
+            .ConfigureAwait(false);
+        encoder.SetSoftwareBitmap(softwareBitmap);
+        await encoder.FlushAsync().AsTask(cancellationToken).ConfigureAwait(false);
+
+        outputStream.Seek(0);
+        var buffer = new byte[outputStream.Size];
+        await outputStream.ReadAsync(buffer.AsBuffer(), (uint)buffer.Length, InputStreamOptions.None)
+            .AsTask(cancellationToken)
+            .ConfigureAwait(false);
+        return buffer;
+    }
+
+    private static string CreateTempDirectory()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "SimplePdfEditor", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        return directory;
+    }
+
+    private static void TryDeleteDirectory(string directory)
+    {
+        try
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+        catch
+        {
+            // 忽略暫存檔清理失敗（WinRT PDF 文件可能仍持有控制代碼）
+        }
+    }
+}

@@ -14,6 +14,9 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly ISettingsService _settingsService;
     private readonly IFileAssociationService _fileAssociationService;
     private readonly IResourceService _resourceService;
+    private readonly IPdfTextService _pdfTextService;
+    private readonly IAnnotationStore _annotationStore;
+    private readonly IPageExportService _pageExportService;
     private readonly AppOptions _options;
     private readonly ILogger<MainViewModel> _logger;
 
@@ -23,6 +26,9 @@ public sealed partial class MainViewModel : ObservableObject
         ISettingsService settingsService,
         IFileAssociationService fileAssociationService,
         IResourceService resourceService,
+        IPdfTextService pdfTextService,
+        IAnnotationStore annotationStore,
+        IPageExportService pageExportService,
         IOptions<AppOptions> options,
         ILogger<MainViewModel> logger)
     {
@@ -31,12 +37,17 @@ public sealed partial class MainViewModel : ObservableObject
         _settingsService = settingsService;
         _fileAssociationService = fileAssociationService;
         _resourceService = resourceService;
+        _pdfTextService = pdfTextService;
+        _annotationStore = annotationStore;
+        _pageExportService = pageExportService;
         _options = options.Value;
         _logger = logger;
         StatusMessage = _resourceService.GetString("StatusReady");
     }
 
     public ObservableCollection<DocumentTabViewModel> Documents { get; } = [];
+
+    public ObservableCollection<RecentFileItem> RecentFiles { get; } = [];
 
     public UserSettings Settings { get; private set; } = new();
 
@@ -73,6 +84,11 @@ public sealed partial class MainViewModel : ObservableObject
     public partial bool IsSidebarOpen { get; set; } = true;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsPageBrowserMode))]
+    [NotifyPropertyChangedFor(nameof(IsStandardViewMode))]
+    public partial DocumentViewMode ViewMode { get; set; } = DocumentViewMode.Standard;
+
+    [ObservableProperty]
     public partial bool IsBusy { get; set; }
 
     [ObservableProperty]
@@ -90,6 +106,10 @@ public sealed partial class MainViewModel : ObservableObject
     public bool HasActiveDocument => ActiveDocument is not null;
 
     public bool IsEmptyState => ActiveDocument is null;
+
+    public bool IsPageBrowserMode => ViewMode == DocumentViewMode.PageBrowser;
+
+    public bool IsStandardViewMode => ViewMode == DocumentViewMode.Standard;
 
     public bool IsBrowseMode => SelectedToolMode == EditorToolMode.Browse;
 
@@ -116,6 +136,32 @@ public sealed partial class MainViewModel : ObservableObject
     public bool HasAnyUnsavedDocuments => Documents.Any(d => d.IsDirty);
 
     public bool IsPdfAssociated => _fileAssociationService.IsPdfAssociated();
+
+    partial void OnSelectedToolModeChanged(EditorToolMode value)
+    {
+        if (value != EditorToolMode.Browse && ViewMode == DocumentViewMode.PageBrowser)
+        {
+            ViewMode = DocumentViewMode.Standard;
+        }
+    }
+
+    partial void OnViewModeChanged(DocumentViewMode value)
+    {
+        if (value == DocumentViewMode.PageBrowser && SelectedToolMode != EditorToolMode.Browse)
+        {
+            SelectedToolMode = EditorToolMode.Browse;
+        }
+    }
+
+    public void SelectTool(EditorToolMode mode)
+    {
+        if (ViewMode == DocumentViewMode.PageBrowser)
+        {
+            ViewMode = DocumentViewMode.Standard;
+        }
+
+        SelectedToolMode = mode;
+    }
 
     public bool RegisterPdfAssociation()
     {
@@ -166,6 +212,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         Settings = await _settingsService.LoadAsync();
         IsSidebarOpen = Settings.IsSidebarOpen;
+        RefreshRecentFiles();
     }
 
     public async Task SaveSettingsAsync()
@@ -193,11 +240,14 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             var pages = await _pdfEditService.LoadPagesAsync(filePath, cancellationToken);
+            var restoredEditable = await _annotationStore.ApplyToPagesAsync(filePath, pages, cancellationToken);
             var tab = new DocumentTabViewModel(filePath, pages, _options.DefaultZoom);
             Documents.Add(tab);
             ActiveDocument = tab;
             AddRecentFile(filePath);
-            StatusMessage = $"{tab.FileName}（共 {tab.PageCount} 頁）";
+            StatusMessage = restoredEditable
+                ? $"{tab.FileName}（共 {tab.PageCount} 頁，已還原可編輯標註）"
+                : $"{tab.FileName}（共 {tab.PageCount} 頁）";
             CloseNotification();
             return tab;
         }
@@ -216,7 +266,9 @@ public sealed partial class MainViewModel : ObservableObject
     public async Task<bool> SaveDocumentAsync(
         DocumentTabViewModel document,
         string? targetPath = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool? flattenAnnotations = null,
+        bool updateDocument = true)
     {
         var outputPath = string.IsNullOrWhiteSpace(targetPath) ? document.FilePath : targetPath;
         if (string.IsNullOrWhiteSpace(outputPath))
@@ -224,15 +276,43 @@ public sealed partial class MainViewModel : ObservableObject
             return false;
         }
 
+        var flatten = flattenAnnotations ?? !Settings.PreserveEditableAnnotations;
         IsBusy = true;
         try
         {
-            await _pdfEditService.SaveDocumentAsync(document.GetPageModels(), outputPath, cancellationToken);
+            var pagesToSave = document.GetPageModels();
+            await _pdfEditService.SaveDocumentAsync(pagesToSave, outputPath, cancellationToken, flatten);
             _pdfRenderService.InvalidateFile(outputPath);
+            _pdfTextService.InvalidateFile(outputPath);
+
+            if (flatten)
+            {
+                _annotationStore.DeleteSidecar(outputPath);
+            }
+            else
+            {
+                await _annotationStore.SaveAsync(outputPath, pagesToSave, cancellationToken);
+            }
+
+            if (!updateDocument)
+            {
+                ShowInfo(_resourceService.GetString(flatten ? "StatusSavedFlattened" : "StatusSaved"));
+                return true;
+            }
+
             var reloadedPages = await _pdfEditService.LoadPagesAsync(outputPath, cancellationToken);
+            if (!flatten)
+            {
+                for (var i = 0; i < reloadedPages.Count && i < pagesToSave.Count; i++)
+                {
+                    reloadedPages[i].Annotations.Clear();
+                    reloadedPages[i].Annotations.AddRange(pagesToSave[i].Annotations.Select(a => a.Clone()));
+                }
+            }
+
             document.MarkSaved(outputPath, reloadedPages);
             AddRecentFile(outputPath);
-            ShowInfo(_resourceService.GetString("StatusSaved"));
+            ShowInfo(_resourceService.GetString(flatten ? "StatusSavedFlattened" : "StatusSavedEditable"));
             StatusMessage = $"{document.FileName}（{_resourceService.GetString("StatusSaved")}）";
             return true;
         }
@@ -240,6 +320,139 @@ public sealed partial class MainViewModel : ObservableObject
         {
             _logger.LogError(ex, "儲存 PDF 失敗：{OutputPath}", outputPath);
             ShowError(_resourceService.Format("ErrorSaveFailed", ex.Message));
+            return false;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task<bool> ExportFlattenedPdfAsync(
+        string outputPath,
+        CancellationToken cancellationToken = default)
+    {
+        var document = ActiveDocument;
+        if (document is null || string.IsNullOrWhiteSpace(outputPath))
+        {
+            return false;
+        }
+
+        IsBusy = true;
+        try
+        {
+            await _pdfEditService.SaveDocumentAsync(
+                document.GetPageModels(),
+                outputPath,
+                cancellationToken,
+                flattenAnnotations: true);
+            _pdfRenderService.InvalidateFile(outputPath);
+            _pdfTextService.InvalidateFile(outputPath);
+            _annotationStore.DeleteSidecar(outputPath);
+            ShowInfo(_resourceService.GetString("StatusExportedFlattened"));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "匯出扁平化 PDF 失敗：{OutputPath}", outputPath);
+            ShowError(_resourceService.Format("ErrorSaveFailed", ex.Message));
+            return false;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task<bool> ExportSelectedPagesAsync(
+        IReadOnlyList<PdfPageModel> pages,
+        string outputPath,
+        CancellationToken cancellationToken = default)
+    {
+        if (pages.Count == 0 || string.IsNullOrWhiteSpace(outputPath))
+        {
+            return false;
+        }
+
+        IsBusy = true;
+        try
+        {
+            await _pdfEditService.SaveDocumentAsync(pages, outputPath, cancellationToken, flattenAnnotations: true);
+            _pdfRenderService.InvalidateFile(outputPath);
+            _pdfTextService.InvalidateFile(outputPath);
+            _annotationStore.DeleteSidecar(outputPath);
+            ShowInfo(_resourceService.GetString("StatusExported"));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "匯出選取頁面失敗：{OutputPath}", outputPath);
+            ShowError(_resourceService.Format("ErrorSaveFailed", ex.Message));
+            return false;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task<bool> ExportCurrentPageImageAsync(
+        string outputPath,
+        bool asJpeg,
+        CancellationToken cancellationToken = default)
+    {
+        var page = ActiveDocument?.SelectedPage?.Model;
+        if (page is null || string.IsNullOrWhiteSpace(outputPath))
+        {
+            return false;
+        }
+
+        IsBusy = true;
+        try
+        {
+            await _pageExportService.ExportPageImageAsync(page, outputPath, asJpeg, cancellationToken: cancellationToken);
+            ShowInfo(_resourceService.GetString("StatusExportedImage"));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "匯出頁面圖片失敗：{OutputPath}", outputPath);
+            ShowError(_resourceService.Format("ErrorExportImageFailed", ex.Message));
+            return false;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task<bool> PrintAsync(bool allPages, CancellationToken cancellationToken = default)
+    {
+        var document = ActiveDocument;
+        if (document is null)
+        {
+            return false;
+        }
+
+        var pages = allPages
+            ? document.GetPageModels()
+            : document.SelectedPage is not null ? [document.SelectedPage.Model] : [];
+        if (pages.Count == 0)
+        {
+            return false;
+        }
+
+        IsBusy = true;
+        try
+        {
+            await _pageExportService.PrintAsync(pages, cancellationToken);
+            ShowInfo(_resourceService.GetString(allPages ? "StatusPrintAllSent" : "StatusPrintCurrentSent"));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "列印 PDF 失敗。");
+            ShowError(_resourceService.Format("ErrorPrintFailed", ex.Message));
             return false;
         }
         finally
@@ -321,6 +534,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         if (ActiveDocument is null)
         {
+            ViewMode = DocumentViewMode.Standard;
             StatusMessage = _resourceService.GetString("StatusReady");
         }
     }
@@ -332,6 +546,7 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
+        EnsureStandardViewMode();
         ActiveDocument.ZoomFactor = Math.Min(_options.MaxZoom, Math.Round(ActiveDocument.ZoomFactor + _options.ZoomStep, 2));
     }
 
@@ -342,6 +557,7 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
+        EnsureStandardViewMode();
         ActiveDocument.ZoomFactor = Math.Max(_options.MinZoom, Math.Round(ActiveDocument.ZoomFactor - _options.ZoomStep, 2));
     }
 
@@ -352,7 +568,16 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
+        EnsureStandardViewMode();
         ActiveDocument.ZoomFactor = _options.DefaultZoom;
+    }
+
+    private void EnsureStandardViewMode()
+    {
+        if (ViewMode == DocumentViewMode.PageBrowser)
+        {
+            ViewMode = DocumentViewMode.Standard;
+        }
     }
 
     public void ShowInfo(string message)
@@ -374,6 +599,55 @@ public sealed partial class MainViewModel : ObservableObject
         IsInfoBarOpen = false;
     }
 
+    public void RefreshRecentFiles()
+    {
+        RecentFiles.Clear();
+        foreach (var filePath in Settings.RecentFiles.ToList())
+        {
+            string fileName;
+            string directoryName;
+            try
+            {
+                fileName = Path.GetFileName(filePath);
+                directoryName = Path.GetDirectoryName(filePath) ?? string.Empty;
+            }
+            catch
+            {
+                fileName = filePath;
+                directoryName = string.Empty;
+            }
+
+            RecentFiles.Add(new RecentFileItem
+            {
+                FilePath = filePath,
+                FileName = string.IsNullOrEmpty(fileName) ? filePath : fileName,
+                DirectoryName = directoryName,
+                Exists = File.Exists(filePath)
+            });
+        }
+    }
+
+    public void RemoveRecentFile(string filePath)
+    {
+        if (Settings.RecentFiles.RemoveAll(f => string.Equals(f, filePath, StringComparison.OrdinalIgnoreCase)) > 0)
+        {
+            RefreshRecentFiles();
+            _ = SaveSettingsAsync();
+        }
+    }
+
+    public void ClearRecentFiles()
+    {
+        if (Settings.RecentFiles.Count == 0)
+        {
+            return;
+        }
+
+        Settings.RecentFiles.Clear();
+        RefreshRecentFiles();
+        _ = SaveSettingsAsync();
+    }
+
     private void AddRecentFile(string filePath)
     {
         Settings.RecentFiles.RemoveAll(f => string.Equals(f, filePath, StringComparison.OrdinalIgnoreCase));
@@ -382,5 +656,8 @@ public sealed partial class MainViewModel : ObservableObject
         {
             Settings.RecentFiles.RemoveRange(_options.MaxRecentFiles, Settings.RecentFiles.Count - _options.MaxRecentFiles);
         }
+
+        RefreshRecentFiles();
+        _ = SaveSettingsAsync();
     }
 }

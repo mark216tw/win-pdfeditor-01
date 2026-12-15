@@ -9,7 +9,8 @@ public interface IPdfEditService
     Task SaveDocumentAsync(
         IReadOnlyList<PdfPageModel> pages,
         string outputPath,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool flattenAnnotations = true);
 
     Task MergeFilesAsync(
         IReadOnlyList<string> inputFilePaths,

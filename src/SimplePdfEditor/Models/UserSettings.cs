@@ -14,10 +14,13 @@ public sealed class UserSettings
 
     public string ThemeMode { get; set; } = "System";
 
-    /// <summary>主題色彩（Default / EyeCare / ClassicBlue / ForestGreen / TwilightPurple / NeutralGray）。</summary>
+    /// <summary>主題色彩（EyeCare / ClassicBlue / ForestGreen / TwilightPurple / NeutralGray / RosePink / OceanTeal / SunsetOrange / CrimsonRed / CocoaBrown）。</summary>
     public string ColorTheme { get; set; } = "ClassicBlue";
 
     public bool IsSidebarOpen { get; set; } = true;
+
+    /// <summary>儲存時保留可編輯標註旁檔（.annotations.json），否則將標註扁平化寫入 PDF。</summary>
+    public bool PreserveEditableAnnotations { get; set; } = true;
 
     public List<string> RecentFiles { get; set; } = [];
 }

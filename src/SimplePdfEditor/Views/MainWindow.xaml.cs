@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using Com.Mark.SimplePdfEditor.Helpers;
 using Com.Mark.SimplePdfEditor.Models;
 using Com.Mark.SimplePdfEditor.Services;
@@ -52,9 +53,9 @@ public sealed partial class MainWindow : Window
         public required int PageIndex { get; set; }
         public required PdfPageModel Model { get; set; }
         public required Border Container { get; init; }
-        public required Grid SurfaceGrid { get; init; }
-        public required Image PageImage { get; init; }
-        public required Canvas OverlayCanvas { get; init; }
+        public Grid SurfaceGrid { get; set; } = null!;
+        public Image PageImage { get; set; } = null!;
+        public Canvas OverlayCanvas { get; set; } = null!;
         public double DisplayWidth { get; set; }
         public double DisplayHeight { get; set; }
         public uint RenderedRasterWidth { get; set; }
@@ -68,6 +69,7 @@ public sealed partial class MainWindow : Window
     private readonly MainViewModel _viewModel;
     private readonly IPdfRenderService _renderService;
     private readonly IPageMosaicService _pageMosaicService;
+    private readonly IPdfTextService _pdfTextService;
     private readonly IResourceService _resourceService;
     private readonly ILogger<MainWindow> _logger;
     private readonly AppWindow _appWindow;
@@ -77,12 +79,30 @@ public sealed partial class MainWindow : Window
 
     private CancellationTokenSource? _pageRenderCts;
     private CancellationTokenSource? _thumbnailRenderCts;
+    private CancellationTokenSource? _searchCts;
     private DocumentTabViewModel? _subscribedDocument;
     private bool _isUpdatingTabSelection;
     private bool _isUpdatingThumbnailSelection;
+    private bool _isUpdatingPageBrowserSelection;
     private bool _isUpdatingSelectionFromScroll;
+    private bool _isUpdatingSelectionFromThumbnail;
     private bool _isInitializingStyleBar;
     private bool _allowCloseWithoutPrompt;
+
+    // 搜尋狀態
+    private List<PdfSearchMatch> _searchMatches = [];
+    private int _activeSearchMatchIndex = -1;
+    private HashSet<int> _highlightedSearchPages = [];
+    private bool _isUpdatingSearchText;
+
+    // 縮圖拖曳排序狀態
+    private List<PdfPageModel>? _dragReorderPreviousPages;
+    private int _dragReorderPreviousSelectedIndex = -1;
+    private Guid? _dragReorderSelectedModelId;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
 
     // 拖曳繪製（畫筆／矩形／橢圓／螢光筆／白色遮罩／馬賽克）狀態
     private bool _isDrawing;
@@ -136,6 +156,7 @@ public sealed partial class MainWindow : Window
         MainViewModel viewModel,
         IPdfRenderService renderService,
         IPageMosaicService pageMosaicService,
+        IPdfTextService pdfTextService,
         IResourceService resourceService,
         ILogger<MainWindow> logger)
     {
@@ -144,6 +165,7 @@ public sealed partial class MainWindow : Window
         _viewModel = viewModel;
         _renderService = renderService;
         _pageMosaicService = pageMosaicService;
+        _pdfTextService = pdfTextService;
         _resourceService = resourceService;
         _logger = logger;
 
@@ -155,6 +177,7 @@ public sealed partial class MainWindow : Window
 
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
         _viewModel.Documents.CollectionChanged += (_, _) => SyncDocumentTabs();
+        _viewModel.RecentFiles.CollectionChanged += (_, _) => RefreshRecentFilesUi();
         Activated += (_, args) =>
         {
             if (args.WindowActivationState == WindowActivationState.Deactivated)
@@ -175,6 +198,47 @@ public sealed partial class MainWindow : Window
     public void QueueStartupFiles(IEnumerable<string> filePaths)
     {
         _queuedStartupFiles.AddRange(filePaths);
+    }
+
+    public void OpenExternalFiles(IReadOnlyList<string> filePaths)
+    {
+        BringToFront();
+        _ = OpenExternalFilesAsync(filePaths);
+    }
+
+    public void BringToFront()
+    {
+        try
+        {
+            if (_appWindow.Presenter is OverlappedPresenter presenter
+                && presenter.State == OverlappedPresenterState.Minimized)
+            {
+                presenter.Restore();
+            }
+
+            Activate();
+            SetForegroundWindow(WindowNative.GetWindowHandle(this));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "將主視窗帶到前景失敗。");
+        }
+    }
+
+    private async Task OpenExternalFilesAsync(IReadOnlyList<string> filePaths)
+    {
+        foreach (var filePath in filePaths)
+        {
+            if (!string.IsNullOrWhiteSpace(filePath) && File.Exists(filePath))
+            {
+                await _viewModel.OpenDocumentAsync(filePath);
+            }
+        }
+
+        if (filePaths.Count == 0 || _viewModel.ActiveDocument is null)
+        {
+            BringToFront();
+        }
     }
 
     private static bool IsEditableAnnotation(AnnotationKind kind) =>
@@ -278,6 +342,7 @@ public sealed partial class MainWindow : Window
             WindowStateHelper.RestoreWindowState(_appWindow, _viewModel.Settings);
             ApplyAppearance(_viewModel.Settings.ColorTheme, _viewModel.Settings.ThemeMode);
             ApplySidebarVisibility();
+            RefreshRecentFilesUi();
             UpdateUiState();
 
             if (_queuedStartupFiles.Count > 0)
@@ -335,15 +400,21 @@ public sealed partial class MainWindow : Window
             case nameof(MainViewModel.ActiveDocument):
                 _isPanning = false;
                 NativeCursorHelper.Reset();
+                ResetSearchState();
                 ClearAnnotationSelection(renderPrevious: false);
                 AttachActiveDocument(_viewModel.ActiveDocument);
                 SyncDocumentTabs();
                 UpdateUiState();
                 _ = RebuildPageHostsAsync(scrollToSelectedPage: true, renderThumbnailsAfter: true);
+                ApplyDocumentViewMode();
                 break;
 
             case nameof(MainViewModel.IsSidebarOpen):
                 ApplySidebarVisibility();
+                break;
+
+            case nameof(MainViewModel.ViewMode):
+                ApplyDocumentViewMode();
                 break;
 
             case nameof(MainViewModel.IsBusy):
@@ -393,10 +464,16 @@ public sealed partial class MainWindow : Window
             ThumbnailListView.ItemsSource = _subscribedDocument.Pages;
             ThumbnailListView.SelectedIndex = _subscribedDocument.SelectedPageIndex;
             _isUpdatingThumbnailSelection = false;
+
+            _isUpdatingPageBrowserSelection = true;
+            PageBrowserGridView.ItemsSource = _subscribedDocument.Pages;
+            PageBrowserGridView.SelectedIndex = _subscribedDocument.SelectedPageIndex;
+            _isUpdatingPageBrowserSelection = false;
         }
         else
         {
             ThumbnailListView.ItemsSource = null;
+            PageBrowserGridView.ItemsSource = null;
             _pageHosts.Clear();
             PagesStackPanel.Children.Clear();
         }
@@ -418,11 +495,16 @@ public sealed partial class MainWindow : Window
                 break;
 
             case nameof(DocumentTabViewModel.SelectedPageIndex):
-                _isUpdatingThumbnailSelection = true;
-                ThumbnailListView.SelectedIndex = doc.SelectedPageIndex;
-                _isUpdatingThumbnailSelection = false;
+                if (!_isUpdatingSelectionFromThumbnail)
+                {
+                    _isUpdatingThumbnailSelection = true;
+                    ThumbnailListView.SelectedIndex = doc.SelectedPageIndex;
+                    _isUpdatingThumbnailSelection = false;
+                }
+
                 UpdateUiState();
-                if (!_isUpdatingSelectionFromScroll)
+                SyncPageBrowserSelection(scrollIntoView: _viewModel.IsPageBrowserMode);
+                if (!_isUpdatingSelectionFromScroll && !_viewModel.IsPageBrowserMode)
                 {
                     ScrollToPage(doc.SelectedPageIndex, disableAnimation: false);
                 }
@@ -497,6 +579,7 @@ public sealed partial class MainWindow : Window
     {
         var doc = _viewModel.ActiveDocument;
         var hasDoc = doc is not null;
+        var isPageBrowser = _viewModel.IsPageBrowserMode;
 
         MenuSaveItem.IsEnabled = hasDoc;
         MenuSaveAsItem.IsEnabled = hasDoc;
@@ -508,17 +591,42 @@ public sealed partial class MainWindow : Window
         MenuZoomInItem.IsEnabled = hasDoc;
         MenuZoomOutItem.IsEnabled = hasDoc;
         MenuZoomActualItem.IsEnabled = hasDoc;
+        MenuViewToggleSidebarItem.IsEnabled = hasDoc && !isPageBrowser;
         MenuRotateLeftItem.IsEnabled = hasDoc;
         MenuRotateRightItem.IsEnabled = hasDoc;
         MenuMoveUpItem.IsEnabled = doc?.CanMovePageUp ?? false;
         MenuMoveDownItem.IsEnabled = doc?.CanMovePageDown ?? false;
         MenuInsertBlankItem.IsEnabled = hasDoc;
         MenuDeletePageItem.IsEnabled = doc?.CanDeletePage ?? false;
+        MenuToolsBrowseItem.IsEnabled = hasDoc;
+        MenuToolsTextItem.IsEnabled = hasDoc;
+        MenuToolsHighlightItem.IsEnabled = hasDoc;
+        MenuToolsWhiteoutItem.IsEnabled = hasDoc;
+        MenuToolsInkItem.IsEnabled = hasDoc;
+        MenuToolsRectangleItem.IsEnabled = hasDoc;
+        MenuToolsEllipseItem.IsEnabled = hasDoc;
+        MenuToolsMosaicItem.IsEnabled = hasDoc;
         MenuWatermarkItem.IsEnabled = hasDoc;
         MenuPageNumbersItem.IsEnabled = hasDoc;
         MenuImageItem.IsEnabled = hasDoc;
+        MenuExportFlattenedItem.IsEnabled = hasDoc;
+        MenuExportImage.IsEnabled = hasDoc;
+        MenuPrint.IsEnabled = hasDoc;
+        MenuPrintCurrentItem.IsEnabled = hasDoc;
+        MenuPrintAllItem.IsEnabled = hasDoc;
+        MenuFindItem.IsEnabled = hasDoc;
+        MenuCopyPageTextItem.IsEnabled = hasDoc;
+        CopyPageTextButton.IsEnabled = hasDoc;
 
         ToolbarSaveButton.IsEnabled = hasDoc;
+        ToolbarBrowseToggle.IsEnabled = hasDoc;
+        ToolbarTextToggle.IsEnabled = hasDoc;
+        ToolbarHighlightToggle.IsEnabled = hasDoc;
+        ToolbarInkToggle.IsEnabled = hasDoc;
+        ToolbarRectangleToggle.IsEnabled = hasDoc;
+        ToolbarEllipseToggle.IsEnabled = hasDoc;
+        ToolbarMosaicToggle.IsEnabled = hasDoc;
+        ToolbarWhiteoutToggle.IsEnabled = hasDoc;
         ToolbarImageButton.IsEnabled = hasDoc;
         ToolbarUndoButton.IsEnabled = doc?.CanUndo ?? false;
         ToolbarRedoButton.IsEnabled = doc?.CanRedo ?? false;
@@ -532,6 +640,7 @@ public sealed partial class MainWindow : Window
         ToolbarWatermarkButton.IsEnabled = hasDoc;
         ToolbarPageNumbersButton.IsEnabled = hasDoc;
         ToolbarClearAnnotationsButton.IsEnabled = hasDoc;
+        ToolbarToggleSidebarButton.IsEnabled = hasDoc && !isPageBrowser;
 
         PrevPageButton.IsEnabled = doc?.CanGoPrevious ?? false;
         NextPageButton.IsEnabled = doc?.CanGoNext ?? false;
@@ -542,6 +651,7 @@ public sealed partial class MainWindow : Window
         PageIndicatorText.Text = doc is not null ? $"{doc.CurrentPageNumber} / {doc.PageCount}" : "0 / 0";
         ZoomPercentText.Text = doc?.ZoomPercentText ?? "100%";
         StatusMessageText.Text = _viewModel.StatusMessage;
+        UpdateViewModeToggleVisual();
 
         UpdateToolToggleState();
     }
@@ -557,50 +667,109 @@ public sealed partial class MainWindow : Window
         ToolbarEllipseToggle.IsChecked = _viewModel.IsEllipseMode;
         ToolbarMosaicToggle.IsChecked = _viewModel.IsMosaicMode;
 
+        var isPageBrowser = _viewModel.IsPageBrowserMode && _viewModel.HasActiveDocument;
         var selectedInfo = GetSelectedAnnotation();
         var hasSelectedAnnotation = selectedInfo is not null;
         var features = AnnotationStyleResolver.Resolve(_viewModel.SelectedToolMode, selectedInfo?.Annotation.Kind);
-        var showColor = features.HasFlag(AnnotationStyleFeatures.Color);
-        var showFont = features.HasFlag(AnnotationStyleFeatures.Font) || features.HasFlag(AnnotationStyleFeatures.Bold);
-        var showStroke = features.HasFlag(AnnotationStyleFeatures.Stroke);
-        var hasStyle = showColor || showFont || showStroke;
-        var showEditText = selectedInfo?.Annotation.Kind == AnnotationKind.Text;
-        var showReplaceImage = selectedInfo?.Annotation.Kind == AnnotationKind.Image;
+        var showColor = !isPageBrowser && features.HasFlag(AnnotationStyleFeatures.Color);
+        var showFont = !isPageBrowser && (features.HasFlag(AnnotationStyleFeatures.Font) || features.HasFlag(AnnotationStyleFeatures.Bold));
+        var showStroke = !isPageBrowser && features.HasFlag(AnnotationStyleFeatures.Stroke);
+        var showEditText = !isPageBrowser && selectedInfo?.Annotation.Kind == AnnotationKind.Text;
+        var showReplaceImage = !isPageBrowser && selectedInfo?.Annotation.Kind == AnnotationKind.Image;
         var hasAnnotationActions = showEditText || showReplaceImage;
 
-        ColorStyleGroup.Visibility = ToVisibility(showColor);
-        FontStyleGroup.Visibility = ToVisibility(showFont);
-        StrokeStyleGroup.Visibility = ToVisibility(showStroke);
-        AnnotationActionsGroup.Visibility = ToVisibility(hasAnnotationActions);
+        ColorStyleContainer.Visibility = ToVisibility(showColor);
+        FontStyleContainer.Visibility = ToVisibility(showFont);
+        StrokeStyleContainer.Visibility = ToVisibility(showStroke);
+        AnnotationActionsContainer.Visibility = ToVisibility(hasAnnotationActions);
 
-        AnnotationStyleBar.Visibility = (hasStyle || hasAnnotationActions) && _viewModel.HasActiveDocument
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+        ColorStyleSeparator.Visibility = ToVisibility(showColor);
+        FontStyleSeparator.Visibility = ToVisibility(showFont);
+        StrokeStyleSeparator.Visibility = ToVisibility(showStroke);
+        AnnotationActionsSeparator.Visibility = ToVisibility(hasAnnotationActions);
 
-        FontGroupSeparator.Visibility = ToVisibility(showFont && showColor);
-        StrokeGroupSeparator.Visibility = ToVisibility(showStroke && (showColor || showFont));
-        SelectedAnnotationActionsSeparator.Visibility = ToVisibility(hasAnnotationActions && hasStyle);
-
-        ToolbarDeleteAnnotationButton.IsEnabled = hasSelectedAnnotation;
+        ToolbarDeleteAnnotationButton.IsEnabled = hasSelectedAnnotation && !isPageBrowser;
         EditSelectedTextButton.Visibility = ToVisibility(showEditText);
         ReplaceSelectedImageButton.Visibility = ToVisibility(showReplaceImage);
+    }
 
-        ToolHintText.Text = _viewModel.SelectedToolMode switch
-        {
-            EditorToolMode.Browse => _viewModel.HasActiveDocument ? _resourceService.GetString("BrowseHintText") : string.Empty,
-            EditorToolMode.Ink or EditorToolMode.Rectangle or EditorToolMode.Ellipse
-                or EditorToolMode.Highlight or EditorToolMode.Whiteout or EditorToolMode.Mosaic =>
-                _resourceService.GetString("DragDrawHintText"),
-            _ => _resourceService.GetString("AnnotationHintText")
-        };
+    private void UpdateViewModeToggleVisual()
+    {
+        var isPageBrowser = _viewModel.IsPageBrowserMode;
+        ViewModeToggleButton.IsChecked = isPageBrowser;
+        StandardViewModeIcon.Visibility = ToVisibility(!isPageBrowser);
+        PageBrowserViewModeIcon.Visibility = ToVisibility(isPageBrowser);
+
+        var text = _resourceService.GetString(isPageBrowser ? "ViewModeSwitchToStandard" : "ViewModeSwitchToPageBrowser");
+        AutomationProperties.SetName(ViewModeToggleButton, text);
+        ToolTipService.SetToolTip(ViewModeToggleButton, text);
     }
 
     private static Visibility ToVisibility(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
 
     private void ApplySidebarVisibility()
     {
-        SidebarPanel.Visibility = _viewModel.IsSidebarOpen ? Visibility.Visible : Visibility.Collapsed;
-        SidebarColumn.Width = _viewModel.IsSidebarOpen ? new GridLength(216) : new GridLength(0);
+        var showSidebar = _viewModel.IsSidebarOpen && !_viewModel.IsPageBrowserMode && _viewModel.HasActiveDocument;
+        SidebarPanel.Visibility = ToVisibility(showSidebar);
+        SidebarColumn.Width = showSidebar ? new GridLength(216) : new GridLength(0);
+    }
+
+    private void ApplyDocumentViewMode()
+    {
+        var doc = _viewModel.ActiveDocument;
+        var isPageBrowser = doc is not null && _viewModel.IsPageBrowserMode;
+
+        PageScrollViewer.Visibility = ToVisibility(!isPageBrowser);
+        PageBrowserPanel.Visibility = ToVisibility(isPageBrowser);
+        ApplySidebarVisibility();
+        UpdateUiState();
+
+        if (doc is null)
+        {
+            return;
+        }
+
+        if (isPageBrowser)
+        {
+            SyncPageBrowserSelection(scrollIntoView: true);
+            _ = RenderAllThumbnailsAsync();
+            return;
+        }
+
+        var pageIndex = doc.SelectedPageIndex;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!ReferenceEquals(_viewModel.ActiveDocument, doc) || _viewModel.IsPageBrowserMode || pageIndex < 0)
+            {
+                return;
+            }
+
+            ScrollToPage(pageIndex, disableAnimation: true);
+            _ = RenderVisiblePagesAsync();
+        });
+    }
+
+    private void SyncPageBrowserSelection(bool scrollIntoView)
+    {
+        var doc = _viewModel.ActiveDocument;
+        if (doc is null)
+        {
+            return;
+        }
+
+        _isUpdatingPageBrowserSelection = true;
+        try
+        {
+            PageBrowserGridView.SelectedIndex = doc.SelectedPageIndex;
+            if (scrollIntoView && doc.SelectedPageIndex >= 0 && doc.SelectedPageIndex < doc.Pages.Count)
+            {
+                PageBrowserGridView.ScrollIntoView(doc.Pages[doc.SelectedPageIndex]);
+            }
+        }
+        finally
+        {
+            _isUpdatingPageBrowserSelection = false;
+        }
     }
 
     private void ApplyAppearance(string colorTheme, string themeMode)
@@ -641,33 +810,15 @@ public sealed partial class MainWindow : Window
             var displayWidth = Math.Max(120.0, pageModel.EffectiveWidthPoints * PageDisplayScale * doc.ZoomFactor);
             var displayHeight = Math.Max(120.0, pageModel.EffectiveHeightPoints * PageDisplayScale * doc.ZoomFactor);
 
-            var pageImage = new Image
-            {
-                Stretch = Stretch.Fill
-            };
-
-            var overlayCanvas = new Canvas
-            {
-                Background = new SolidColorBrush(Colors.Transparent),
-                Width = displayWidth,
-                Height = displayHeight
-            };
-
-            var surfaceGrid = new Grid
-            {
-                Width = displayWidth,
-                Height = displayHeight
-            };
-            surfaceGrid.Children.Add(pageImage);
-            surfaceGrid.Children.Add(overlayCanvas);
-
+            // 只建立輕量占位 Border；實際的 Image／Canvas 等到頁面接近可視範圍才建立（視覺虛擬化）
             var container = new Border
             {
                 Background = paperBrush,
                 BorderThickness = new Thickness(0),
                 Margin = new Thickness(0),
                 Padding = new Thickness(0),
-                Child = surfaceGrid
+                Width = displayWidth,
+                Height = displayHeight
             };
 
             var host = new PageViewHost
@@ -675,19 +826,11 @@ public sealed partial class MainWindow : Window
                 PageIndex = i,
                 Model = pageModel,
                 Container = container,
-                SurfaceGrid = surfaceGrid,
-                PageImage = pageImage,
-                OverlayCanvas = overlayCanvas,
                 DisplayWidth = displayWidth,
                 DisplayHeight = displayHeight,
                 RenderedRasterWidth = 0,
                 RenderedRotation = pageModel.RotationDegrees
             };
-
-            overlayCanvas.Tag = host;
-            overlayCanvas.PointerPressed += PageOverlayCanvas_PointerPressed;
-            overlayCanvas.PointerMoved += PageOverlayCanvas_PointerMoved;
-            overlayCanvas.PointerReleased += PageOverlayCanvas_PointerReleased;
 
             _pageHosts.Add(host);
             PagesStackPanel.Children.Add(container);
@@ -744,10 +887,16 @@ public sealed partial class MainWindow : Window
 
             host.DisplayWidth = displayWidth;
             host.DisplayHeight = displayHeight;
-            host.SurfaceGrid.Width = displayWidth;
-            host.SurfaceGrid.Height = displayHeight;
-            host.OverlayCanvas.Width = displayWidth;
-            host.OverlayCanvas.Height = displayHeight;
+            host.Container.Width = displayWidth;
+            host.Container.Height = displayHeight;
+            if (IsHostMaterialized(host))
+            {
+                host.SurfaceGrid.Width = displayWidth;
+                host.SurfaceGrid.Height = displayHeight;
+                host.OverlayCanvas.Width = displayWidth;
+                host.OverlayCanvas.Height = displayHeight;
+            }
+
             host.RenderedRasterWidth = 0;
             host.RenderingRasterWidth = 0;
             host.IsOverlayRendered = false;
@@ -903,6 +1052,17 @@ public sealed partial class MainWindow : Window
             }
         }
 
+        // 只為可視頁與緩衝頁建立完整 UI 視覺樹，其餘頁面維持輕量占位
+        foreach (var host in primaryHosts)
+        {
+            MaterializeHost(host);
+        }
+
+        foreach (var host in bufferHosts)
+        {
+            MaterializeHost(host);
+        }
+
         // 先渲染目前可視範圍內頁面（讓畫面立刻顯示），再預載上下緩衝頁
         foreach (var host in primaryHosts)
         {
@@ -923,10 +1083,114 @@ public sealed partial class MainWindow : Window
 
             await RenderPageHostAsync(host, token, forceRefreshOverlays);
         }
+
+        if (!token.IsCancellationRequested)
+        {
+            TrimMaterializedPages(viewTop, viewBottom, viewportHeight);
+        }
+    }
+
+    private void MaterializeHost(PageViewHost host)
+    {
+        if (IsHostMaterialized(host))
+        {
+            return;
+        }
+
+        var pageImage = new Image
+        {
+            Stretch = Stretch.Fill
+        };
+
+        var overlayCanvas = new Canvas
+        {
+            Background = new SolidColorBrush(Colors.Transparent),
+            Width = host.DisplayWidth,
+            Height = host.DisplayHeight
+        };
+
+        var surfaceGrid = new Grid
+        {
+            Width = host.DisplayWidth,
+            Height = host.DisplayHeight
+        };
+        surfaceGrid.Children.Add(pageImage);
+        surfaceGrid.Children.Add(overlayCanvas);
+
+        overlayCanvas.Tag = host;
+        overlayCanvas.PointerPressed += PageOverlayCanvas_PointerPressed;
+        overlayCanvas.PointerMoved += PageOverlayCanvas_PointerMoved;
+        overlayCanvas.PointerReleased += PageOverlayCanvas_PointerReleased;
+
+        host.SurfaceGrid = surfaceGrid;
+        host.PageImage = pageImage;
+        host.OverlayCanvas = overlayCanvas;
+        host.RenderedRasterWidth = 0;
+        host.RenderingRasterWidth = 0;
+        host.RenderedRotation = host.Model.RotationDegrees;
+        host.IsOverlayRendered = false;
+        host.Container.Child = surfaceGrid;
+    }
+
+    private void DematerializeHost(PageViewHost host)
+    {
+        if (!IsHostMaterialized(host))
+        {
+            return;
+        }
+
+        foreach (var annotation in host.Model.Annotations)
+        {
+            _annotationImageCache.Remove(annotation.Id);
+        }
+
+        host.Container.Child = null;
+        host.SurfaceGrid = null!;
+        host.PageImage = null!;
+        host.OverlayCanvas = null!;
+        host.RenderedRasterWidth = 0;
+        host.RenderingRasterWidth = 0;
+        host.RenderingRotation = 0;
+        host.IsRendering = false;
+        host.IsOverlayRendered = false;
+    }
+
+    private void TrimMaterializedPages(double viewTop, double viewBottom, double viewportHeight)
+    {
+        var keepTop = viewTop - (viewportHeight * 2.5);
+        var keepBottom = viewBottom + (viewportHeight * 2.5);
+        double currentY = 0;
+
+        for (var i = 0; i < _pageHosts.Count; i++)
+        {
+            var host = _pageHosts[i];
+            var pageTop = currentY;
+            var pageBottom = pageTop + host.DisplayHeight;
+            currentY = pageBottom + PageSpacing;
+
+            if (pageBottom >= keepTop && pageTop <= keepBottom)
+            {
+                continue;
+            }
+
+            if (!IsHostMaterialized(host) || host.IsRendering)
+            {
+                continue;
+            }
+
+            if (host.PageIndex == _selectedAnnotationPageIndex || ReferenceEquals(_editDragHost, host)
+                || (_isDrawing && ReferenceEquals(_drawingHost, host)))
+            {
+                continue;
+            }
+
+            DematerializeHost(host);
+        }
     }
 
     private async Task RenderPageHostAsync(PageViewHost host, CancellationToken token, bool forceRefreshOverlays = false)
     {
+        MaterializeHost(host);
         var pageModel = host.Model;
 
         if (pageModel.IsBlankPage)
@@ -1291,8 +1555,15 @@ public sealed partial class MainWindow : Window
 
     // ─── 標註繪製與選取再編輯視覺呈現 ──────────────────────────
 
+    private static bool IsHostMaterialized(PageViewHost host) => host.SurfaceGrid is not null;
+
     private async Task RenderAnnotationOverlayAsync(PageViewHost host)
     {
+        if (!IsHostMaterialized(host))
+        {
+            return;
+        }
+
         var canvas = host.OverlayCanvas;
         var pageModel = host.Model;
         var canvasWidth = host.DisplayWidth;
@@ -1302,6 +1573,7 @@ public sealed partial class MainWindow : Window
         _selectionHandles.Clear();
         _editSelectionFrame = null;
         host.IsOverlayRendered = true;
+        DrawSearchHighlights(canvas, host.PageIndex, canvasWidth, canvasHeight);
         var zoom = _viewModel.ActiveDocument?.ZoomFactor ?? 1.0;
         var displayScale = zoom * PageDisplayScale;
 
@@ -2474,6 +2746,11 @@ public sealed partial class MainWindow : Window
 
     private async Task InsertImageFromPickerAsync()
     {
+        if (_viewModel.IsPageBrowserMode)
+        {
+            _viewModel.ViewMode = DocumentViewMode.Standard;
+        }
+
         var doc = _viewModel.ActiveDocument;
         if (doc is null || doc.SelectedPageIndex < 0 || doc.SelectedPageIndex >= doc.Pages.Count)
         {
@@ -2614,6 +2891,385 @@ public sealed partial class MainWindow : Window
         return picker;
     }
 
+    // ─── 最近開啟檔案 ──────────────────────────────────────────
+
+    private void RefreshRecentFilesUi()
+    {
+        MenuRecentFiles.Items.Clear();
+        if (_viewModel.RecentFiles.Count == 0)
+        {
+            MenuRecentFiles.Items.Add(new MenuFlyoutItem
+            {
+                Text = _resourceService.GetString("MenuNoRecentFiles"),
+                IsEnabled = false
+            });
+            return;
+        }
+
+        foreach (var item in _viewModel.RecentFiles)
+        {
+            var menuItem = new MenuFlyoutItem
+            {
+                Text = string.IsNullOrEmpty(item.DirectoryName)
+                    ? item.FileName
+                    : $"{item.FileName}  —  {item.DirectoryName}",
+                Tag = item.FilePath
+            };
+            menuItem.Click += RecentFileMenuItem_Click;
+            MenuRecentFiles.Items.Add(menuItem);
+        }
+
+        MenuRecentFiles.Items.Add(new MenuFlyoutSeparator());
+        var clearItem = new MenuFlyoutItem
+        {
+            Text = _resourceService.GetString("MenuClearRecentFiles")
+        };
+        clearItem.Click += ClearRecentFiles_Click;
+        MenuRecentFiles.Items.Add(clearItem);
+    }
+
+    private async void RecentFileMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem { Tag: string filePath })
+        {
+            await OpenRecentFileAsync(filePath);
+        }
+    }
+
+    private void ClearRecentFiles_Click(object sender, RoutedEventArgs e)
+    {
+        _viewModel.ClearRecentFiles();
+    }
+
+    private async Task OpenRecentFileAsync(string filePath)
+    {
+        if (!File.Exists(filePath))
+        {
+            _viewModel.RemoveRecentFile(filePath);
+            _viewModel.ShowError(_resourceService.Format("ErrorFileNotFound", filePath));
+            return;
+        }
+
+        await _viewModel.OpenDocumentAsync(filePath);
+    }
+
+    // ─── 文字搜尋與複製 ────────────────────────────────────────
+
+    private void Find_Click(object sender, RoutedEventArgs e) => OpenSearchPanel();
+
+    private void OpenSearchPanel()
+    {
+        if (_viewModel.ActiveDocument is null)
+        {
+            return;
+        }
+
+        SearchPanel.Visibility = Visibility.Visible;
+        SearchTextBox.Focus(FocusState.Programmatic);
+        SearchTextBox.SelectAll();
+    }
+
+    private void CloseSearch_Click(object sender, RoutedEventArgs e) => CloseSearchPanel();
+
+    private void CloseSearchPanel()
+    {
+        _searchCts?.Cancel();
+        _searchCts?.Dispose();
+        _searchCts = null;
+        _isUpdatingSearchText = true;
+        try
+        {
+            SearchTextBox.Text = string.Empty;
+        }
+        finally
+        {
+            _isUpdatingSearchText = false;
+        }
+
+        SearchPanel.Visibility = Visibility.Collapsed;
+        _searchMatches = [];
+        _activeSearchMatchIndex = -1;
+        UpdateSearchUi();
+        _ = RefreshSearchHighlightsAsync();
+    }
+
+    private void ResetSearchState()
+    {
+        _searchCts?.Cancel();
+        _searchCts?.Dispose();
+        _searchCts = null;
+        _isUpdatingSearchText = true;
+        try
+        {
+            SearchTextBox.Text = string.Empty;
+        }
+        finally
+        {
+            _isUpdatingSearchText = false;
+        }
+
+        SearchPanel.Visibility = Visibility.Collapsed;
+        _searchMatches = [];
+        _activeSearchMatchIndex = -1;
+        _highlightedSearchPages.Clear();
+        SearchResultText.Text = string.Empty;
+        SearchPrevButton.IsEnabled = false;
+        SearchNextButton.IsEnabled = false;
+    }
+
+    private void SearchTextBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_isUpdatingSearchText)
+        {
+            return;
+        }
+
+        _ = RunSearchAsync(SearchTextBox.Text);
+    }
+
+    private void SearchTextBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Escape)
+        {
+            CloseSearchPanel();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == VirtualKey.Enter && _searchMatches.Count > 0)
+        {
+            var shiftState = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift);
+            var backwards = shiftState.HasFlag(CoreVirtualKeyStates.Down);
+            NavigateToSearchMatch(_activeSearchMatchIndex + (backwards ? -1 : 1));
+            e.Handled = true;
+        }
+    }
+
+    private void SearchPrev_Click(object sender, RoutedEventArgs e)
+    {
+        if (_searchMatches.Count > 0)
+        {
+            NavigateToSearchMatch(_activeSearchMatchIndex - 1);
+        }
+    }
+
+    private void SearchNext_Click(object sender, RoutedEventArgs e)
+    {
+        if (_searchMatches.Count > 0)
+        {
+            NavigateToSearchMatch(_activeSearchMatchIndex + 1);
+        }
+    }
+
+    private async Task RunSearchAsync(string query)
+    {
+        _searchCts?.Cancel();
+        _searchCts?.Dispose();
+        _searchCts = new CancellationTokenSource();
+        var token = _searchCts.Token;
+        var doc = _viewModel.ActiveDocument;
+        var trimmed = query?.Trim() ?? string.Empty;
+
+        if (doc is null || trimmed.Length == 0)
+        {
+            _searchMatches = [];
+            _activeSearchMatchIndex = -1;
+            UpdateSearchUi();
+            await RefreshSearchHighlightsAsync();
+            return;
+        }
+
+        SearchResultText.Text = _resourceService.GetString("SearchSearching");
+        try
+        {
+            var matches = await _pdfTextService.SearchAsync(doc.GetPageModels(), trimmed, token);
+            if (token.IsCancellationRequested || !ReferenceEquals(_viewModel.ActiveDocument, doc))
+            {
+                return;
+            }
+
+            _searchMatches = matches.ToList();
+            _activeSearchMatchIndex = _searchMatches.Count > 0 ? 0 : -1;
+            UpdateSearchUi();
+            if (_activeSearchMatchIndex >= 0)
+            {
+                NavigateToSearchMatch(0);
+            }
+            else
+            {
+                await RefreshSearchHighlightsAsync();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // 新的搜尋要求已取代舊搜尋
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "搜尋文字失敗。");
+            _searchMatches = [];
+            _activeSearchMatchIndex = -1;
+            UpdateSearchUi();
+            SearchResultText.Text = _resourceService.GetString("SearchFailed");
+            await RefreshSearchHighlightsAsync();
+        }
+    }
+
+    private void UpdateSearchUi()
+    {
+        if (_searchMatches.Count == 0)
+        {
+            SearchResultText.Text = string.IsNullOrWhiteSpace(SearchTextBox.Text)
+                ? string.Empty
+                : _resourceService.GetString("SearchNoResults");
+            SearchPrevButton.IsEnabled = false;
+            SearchNextButton.IsEnabled = false;
+            return;
+        }
+
+        SearchResultText.Text = _resourceService.Format(
+            "SearchResultFormat",
+            _activeSearchMatchIndex + 1,
+            _searchMatches.Count);
+        SearchPrevButton.IsEnabled = true;
+        SearchNextButton.IsEnabled = true;
+    }
+
+    private void NavigateToSearchMatch(int matchIndex)
+    {
+        if (_searchMatches.Count == 0)
+        {
+            return;
+        }
+
+        var normalizedIndex = ((matchIndex % _searchMatches.Count) + _searchMatches.Count) % _searchMatches.Count;
+        _activeSearchMatchIndex = normalizedIndex;
+        var match = _searchMatches[normalizedIndex];
+        UpdateSearchUi();
+        ScrollToSearchMatch(match);
+        _ = RefreshSearchHighlightsAsync();
+    }
+
+    private void ScrollToSearchMatch(PdfSearchMatch match)
+    {
+        var doc = _viewModel.ActiveDocument;
+        if (doc is null || match.PageIndex < 0 || match.PageIndex >= _pageHosts.Count)
+        {
+            return;
+        }
+
+        _isUpdatingSelectionFromScroll = true;
+        try
+        {
+            doc.SelectedPageIndex = match.PageIndex;
+        }
+        finally
+        {
+            _isUpdatingSelectionFromScroll = false;
+        }
+
+        double pageTop = 0;
+        for (var i = 0; i < match.PageIndex; i++)
+        {
+            pageTop += _pageHosts[i].DisplayHeight + PageSpacing;
+        }
+
+        var host = _pageHosts[match.PageIndex];
+        var focusRect = match.Rects.Count > 0 ? match.Rects[0] : default;
+        var viewportHeight = PageScrollViewer.ViewportHeight > 0 ? PageScrollViewer.ViewportHeight : 800.0;
+        var targetY = pageTop + (focusRect.Y * host.DisplayHeight) - (viewportHeight * 0.3);
+        targetY = Math.Clamp(targetY, 0.0, Math.Max(0.0, PageScrollViewer.ScrollableHeight));
+        PageScrollViewer.ChangeView(null, targetY, null, disableAnimation: false);
+    }
+
+    private async Task RefreshSearchHighlightsAsync()
+    {
+        var doc = _viewModel.ActiveDocument;
+        if (doc is null || _pageHosts.Count != doc.Pages.Count)
+        {
+            _highlightedSearchPages.Clear();
+            return;
+        }
+
+        var newPages = _searchMatches.Select(m => m.PageIndex).Where(i => i >= 0 && i < _pageHosts.Count).ToHashSet();
+        var affectedPages = new HashSet<int>(_highlightedSearchPages);
+        affectedPages.UnionWith(newPages);
+        _highlightedSearchPages = newPages;
+
+        foreach (var pageIndex in affectedPages)
+        {
+            if (pageIndex >= 0 && pageIndex < _pageHosts.Count && IsHostMaterialized(_pageHosts[pageIndex]))
+            {
+                await RenderAnnotationOverlayAsync(_pageHosts[pageIndex]);
+            }
+        }
+    }
+
+    private void DrawSearchHighlights(Canvas canvas, int pageIndex, double canvasWidth, double canvasHeight)
+    {
+        if (_searchMatches.Count == 0)
+        {
+            return;
+        }
+
+        var inactiveBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(92, 255, 214, 64));
+        var activeBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(140, 255, 145, 0));
+        for (var matchIndex = 0; matchIndex < _searchMatches.Count; matchIndex++)
+        {
+            var match = _searchMatches[matchIndex];
+            if (match.PageIndex != pageIndex)
+            {
+                continue;
+            }
+
+            var brush = matchIndex == _activeSearchMatchIndex ? activeBrush : inactiveBrush;
+            foreach (var rect in match.Rects)
+            {
+                var highlight = new Rectangle
+                {
+                    Width = Math.Max(2.0, rect.Width * canvasWidth),
+                    Height = Math.Max(2.0, rect.Height * canvasHeight),
+                    Fill = brush,
+                    RadiusX = 2,
+                    RadiusY = 2,
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(highlight, rect.X * canvasWidth);
+                Canvas.SetTop(highlight, rect.Y * canvasHeight);
+                canvas.Children.Add(highlight);
+            }
+        }
+    }
+
+    private async void CopyCurrentPageText_Click(object sender, RoutedEventArgs e)
+    {
+        var page = _viewModel.ActiveDocument?.SelectedPage?.Model;
+        if (page is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var text = await _pdfTextService.GetPageTextAsync(page);
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                _viewModel.ShowInfo(_resourceService.GetString("InfoNoPageText"));
+                return;
+            }
+
+            var dataPackage = new DataPackage();
+            dataPackage.SetText(text);
+            Clipboard.SetContent(dataPackage);
+            _viewModel.ShowInfo(_resourceService.GetString("StatusCopiedPageText"));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "複製頁面文字失敗。");
+            _viewModel.ShowError(_resourceService.GetString("ErrorCopyTextFailed"));
+        }
+    }
+
     // ─── 事件處理：拖放、鍵盤與屬性列 ──────────────────────────
 
     private void RootGrid_DragOver(object sender, DragEventArgs e)
@@ -2643,10 +3299,44 @@ public sealed partial class MainWindow : Window
 
     private async void RootGrid_KeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key == VirtualKey.Escape && _selectedAnnotationId.HasValue)
+        var ctrlDown = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
+            .HasFlag(CoreVirtualKeyStates.Down);
+        var altDown = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu)
+            .HasFlag(CoreVirtualKeyStates.Down);
+
+        if (ctrlDown && !altDown && e.Key == VirtualKey.F)
         {
-            ClearAnnotationSelection();
+            OpenSearchPanel();
             e.Handled = true;
+            return;
+        }
+
+        if (ctrlDown || altDown)
+        {
+            return;
+        }
+
+        if (e.Key == VirtualKey.Escape)
+        {
+            if (SearchPanel.Visibility == Visibility.Visible)
+            {
+                CloseSearchPanel();
+                e.Handled = true;
+                return;
+            }
+
+            if (_selectedAnnotationId.HasValue)
+            {
+                ClearAnnotationSelection();
+                e.Handled = true;
+            }
+
+            return;
+        }
+
+        var focused = FocusManager.GetFocusedElement(RootGrid.XamlRoot);
+        if (focused is TextBox or PasswordBox or RichEditBox or AutoSuggestBox or ComboBox)
+        {
             return;
         }
 
@@ -2654,6 +3344,47 @@ public sealed partial class MainWindow : Window
         {
             await DeleteSelectedAnnotationInternalAsync();
             e.Handled = true;
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case VirtualKey.V:
+                _viewModel.SelectTool(EditorToolMode.Browse);
+                e.Handled = true;
+                break;
+            case VirtualKey.T:
+                _viewModel.SelectTool(EditorToolMode.Text);
+                e.Handled = true;
+                break;
+            case VirtualKey.H:
+                _viewModel.SelectTool(EditorToolMode.Highlight);
+                e.Handled = true;
+                break;
+            case VirtualKey.N:
+                _viewModel.SelectTool(EditorToolMode.Ink);
+                e.Handled = true;
+                break;
+            case VirtualKey.I:
+                e.Handled = true;
+                await InsertImageFromPickerAsync();
+                break;
+            case VirtualKey.W:
+                _viewModel.SelectTool(EditorToolMode.Whiteout);
+                e.Handled = true;
+                break;
+            case VirtualKey.R:
+                _viewModel.SelectTool(EditorToolMode.Rectangle);
+                e.Handled = true;
+                break;
+            case VirtualKey.O:
+                _viewModel.SelectTool(EditorToolMode.Ellipse);
+                e.Handled = true;
+                break;
+            case VirtualKey.M:
+                _viewModel.SelectTool(EditorToolMode.Mosaic);
+                e.Handled = true;
+                break;
         }
     }
 
@@ -2921,25 +3652,171 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private async void ExportFlattenedPdf_Click(object sender, RoutedEventArgs e)
+    {
+        var doc = _viewModel.ActiveDocument;
+        if (doc is null)
+        {
+            return;
+        }
+
+        var baseName = System.IO.Path.GetFileNameWithoutExtension(doc.FileName);
+        var savePicker = CreatePdfSavePicker($"{baseName}_flattened.pdf");
+        var outputFile = await savePicker.PickSaveFileAsync();
+        if (outputFile is not null)
+        {
+            await _viewModel.ExportFlattenedPdfAsync(outputFile.Path);
+        }
+    }
+
+    private async void ExportCurrentPagePng_Click(object sender, RoutedEventArgs e) =>
+        await ExportCurrentPageImageAsync(asJpeg: false);
+
+    private async void ExportCurrentPageJpg_Click(object sender, RoutedEventArgs e) =>
+        await ExportCurrentPageImageAsync(asJpeg: true);
+
+    private async Task ExportCurrentPageImageAsync(bool asJpeg)
+    {
+        var doc = _viewModel.ActiveDocument;
+        if (doc?.SelectedPage is null)
+        {
+            return;
+        }
+
+        var baseName = System.IO.Path.GetFileNameWithoutExtension(doc.FileName);
+        var savePicker = new FileSavePicker
+        {
+            SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+            SuggestedFileName = $"{baseName}_P{doc.CurrentPageNumber}"
+        };
+        var extension = asJpeg ? ".jpg" : ".png";
+        savePicker.FileTypeChoices.Add(
+            _resourceService.GetString(asJpeg ? "FileTypeJpegImage" : "FileTypePngImage"),
+            [extension]);
+        InitializeWithWindow.Initialize(savePicker, WindowNative.GetWindowHandle(this));
+        var outputFile = await savePicker.PickSaveFileAsync();
+        if (outputFile is not null)
+        {
+            await _viewModel.ExportCurrentPageImageAsync(outputFile.Path, asJpeg);
+        }
+    }
+
+    private async void PrintCurrentPage_Click(object sender, RoutedEventArgs e) =>
+        await _viewModel.PrintAsync(allPages: false);
+
+    private async void PrintAllPages_Click(object sender, RoutedEventArgs e) =>
+        await _viewModel.PrintAsync(allPages: true);
+
     private void ExitApp_Click(object sender, RoutedEventArgs e) => Close();
 
     // ─── 事件處理：編輯、頁面、浮水印與頁碼 ──────────────────
 
-    private void Undo_Click(object sender, RoutedEventArgs e)
+    private async void Undo_Click(object sender, RoutedEventArgs e)
     {
-        if (_viewModel.ActiveDocument?.Undo() == true)
+        var doc = _viewModel.ActiveDocument;
+        var change = doc?.UndoWithChange();
+        if (doc is not null && change is not null)
         {
-            ClearAnnotationSelection(renderPrevious: false);
-            _ = RebuildPageHostsAsync(scrollToSelectedPage: true, renderThumbnailsAfter: true);
+            await ApplyDocumentHistoryChangeAsync(doc, change);
         }
     }
 
-    private void Redo_Click(object sender, RoutedEventArgs e)
+    private async void Redo_Click(object sender, RoutedEventArgs e)
     {
-        if (_viewModel.ActiveDocument?.Redo() == true)
+        var doc = _viewModel.ActiveDocument;
+        var change = doc?.RedoWithChange();
+        if (doc is not null && change is not null)
         {
-            ClearAnnotationSelection(renderPrevious: false);
-            _ = RebuildPageHostsAsync(scrollToSelectedPage: true, renderThumbnailsAfter: true);
+            await ApplyDocumentHistoryChangeAsync(doc, change);
+        }
+    }
+
+    private async Task ApplyDocumentHistoryChangeAsync(
+        DocumentTabViewModel doc,
+        DocumentHistoryChange change)
+    {
+        ClearAnnotationSelection(renderPrevious: false);
+        if (change.StructureChanged || _pageHosts.Count != doc.Pages.Count)
+        {
+            await RebuildPageHostsAsync(scrollToSelectedPage: true, renderThumbnailsAfter: true);
+            return;
+        }
+
+        var rasterChangedPages = change.RasterChangedPages.ToHashSet();
+        var overlayChangedPages = change.OverlayChangedPages;
+        var affectedAnnotationIds = overlayChangedPages
+            .Where(index => index >= 0 && index < doc.Pages.Count)
+            .SelectMany(index => doc.Pages[index].Model.Annotations.Select(annotation => annotation.Id))
+            .ToHashSet();
+        foreach (var cachedId in _annotationImageCache.Keys.ToList())
+        {
+            if (affectedAnnotationIds.Contains(cachedId))
+            {
+                _annotationImageCache.Remove(cachedId);
+            }
+        }
+
+        if (rasterChangedPages.Count > 0)
+        {
+            CancelPageRender();
+            _pageRenderCts = new CancellationTokenSource();
+            foreach (var pageIndex in rasterChangedPages)
+            {
+                if (pageIndex < 0 || pageIndex >= _pageHosts.Count)
+                {
+                    continue;
+                }
+
+                var host = _pageHosts[pageIndex];
+                host.Model = doc.Pages[pageIndex].Model;
+                var displayWidth = Math.Max(
+                    120.0,
+                    host.Model.EffectiveWidthPoints * PageDisplayScale * doc.ZoomFactor);
+                var displayHeight = Math.Max(
+                    120.0,
+                    host.Model.EffectiveHeightPoints * PageDisplayScale * doc.ZoomFactor);
+
+                host.DisplayWidth = displayWidth;
+                host.DisplayHeight = displayHeight;
+                host.Container.Width = displayWidth;
+                host.Container.Height = displayHeight;
+                if (IsHostMaterialized(host))
+                {
+                    host.SurfaceGrid.Width = displayWidth;
+                    host.SurfaceGrid.Height = displayHeight;
+                    host.OverlayCanvas.Width = displayWidth;
+                    host.OverlayCanvas.Height = displayHeight;
+                }
+
+                host.RenderedRasterWidth = 0;
+                host.RenderingRasterWidth = 0;
+                host.IsOverlayRendered = false;
+            }
+        }
+
+        foreach (var pageIndex in overlayChangedPages)
+        {
+            if (pageIndex < 0 || pageIndex >= _pageHosts.Count)
+            {
+                continue;
+            }
+
+            var host = _pageHosts[pageIndex];
+            host.Model = doc.Pages[pageIndex].Model;
+            host.IsOverlayRendered = false;
+            if (!rasterChangedPages.Contains(pageIndex) && IsHostMaterialized(host))
+            {
+                await RenderAnnotationOverlayAsync(host);
+            }
+        }
+
+        if (rasterChangedPages.Count > 0 && _viewModel.ActiveDocument == doc)
+        {
+            await RenderVisiblePagesAsync();
+            if (_viewModel.ActiveDocument == doc)
+            {
+                _ = RenderAllThumbnailsAsync();
+            }
         }
     }
 
@@ -3084,7 +3961,283 @@ public sealed partial class MainWindow : Window
 
         if (ThumbnailListView.SelectedIndex >= 0)
         {
-            _viewModel.ActiveDocument.SelectedPageIndex = ThumbnailListView.SelectedIndex;
+            _isUpdatingSelectionFromThumbnail = true;
+            try
+            {
+                _viewModel.ActiveDocument.SelectedPageIndex = ThumbnailListView.SelectedIndex;
+            }
+            finally
+            {
+                _isUpdatingSelectionFromThumbnail = false;
+            }
+        }
+    }
+
+    private void ThumbnailListView_DragItemsStarting(object sender, DragItemsStartingEventArgs e) =>
+        BeginPageDragReorder();
+
+    private void PageBrowserGridView_DragItemsStarting(object sender, DragItemsStartingEventArgs e) =>
+        BeginPageDragReorder();
+
+    private void ThumbnailListView_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args) =>
+        CompletePageDragReorder();
+
+    private void PageBrowserGridView_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args) =>
+        CompletePageDragReorder();
+
+    private void BeginPageDragReorder()
+    {
+        var doc = _viewModel.ActiveDocument;
+        if (doc is null)
+        {
+            _dragReorderPreviousPages = null;
+            _dragReorderPreviousSelectedIndex = -1;
+            _dragReorderSelectedModelId = null;
+            return;
+        }
+
+        _dragReorderPreviousPages = doc.Pages.Select(p => p.Model.Clone()).ToList();
+        _dragReorderPreviousSelectedIndex = doc.SelectedPageIndex;
+        _dragReorderSelectedModelId = doc.SelectedPage?.Model.Id;
+    }
+
+    private void CompletePageDragReorder()
+    {
+        var previousPages = _dragReorderPreviousPages;
+        var previousSelectedIndex = _dragReorderPreviousSelectedIndex;
+        var selectedModelId = _dragReorderSelectedModelId;
+        _dragReorderPreviousPages = null;
+        _dragReorderPreviousSelectedIndex = -1;
+        _dragReorderSelectedModelId = null;
+
+        var doc = _viewModel.ActiveDocument;
+        if (doc is null || previousPages is null || previousPages.Count != doc.Pages.Count)
+        {
+            return;
+        }
+
+        var orderChanged = false;
+        for (var i = 0; i < previousPages.Count; i++)
+        {
+            if (previousPages[i].Id != doc.Pages[i].Model.Id)
+            {
+                orderChanged = true;
+                break;
+            }
+        }
+
+        if (!orderChanged)
+        {
+            return;
+        }
+
+        ClearAnnotationSelection(renderPrevious: false);
+        doc.CommitThumbnailReorder(previousPages, previousSelectedIndex);
+        if (selectedModelId is Guid modelId)
+        {
+            var selectedPage = doc.FindPageByModelId(modelId);
+            if (selectedPage is not null)
+            {
+                var newIndex = doc.Pages.IndexOf(selectedPage);
+                if (newIndex >= 0)
+                {
+                    doc.SelectedPageIndex = newIndex;
+                }
+            }
+        }
+
+        _ = RebuildPageHostsAsync(scrollToSelectedPage: !_viewModel.IsPageBrowserMode);
+    }
+
+    private void ThumbnailListView_RightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        var doc = _viewModel.ActiveDocument;
+        if (doc is null)
+        {
+            return;
+        }
+
+        var source = e.OriginalSource as DependencyObject;
+        while (source is not null and not ListViewItem)
+        {
+            source = VisualTreeHelper.GetParent(source);
+        }
+
+        if (source is not ListViewItem { DataContext: PageThumbnailViewModel pageVm })
+        {
+            return;
+        }
+
+        var pageIndex = doc.Pages.IndexOf(pageVm);
+        if (pageIndex < 0)
+        {
+            return;
+        }
+
+        if (!ThumbnailListView.SelectedItems.Contains(pageVm))
+        {
+            _isUpdatingThumbnailSelection = true;
+            _isUpdatingSelectionFromThumbnail = true;
+            try
+            {
+                ThumbnailListView.SelectedItems.Clear();
+                ThumbnailListView.SelectedItems.Add(pageVm);
+                doc.SelectedPageIndex = pageIndex;
+            }
+            finally
+            {
+                _isUpdatingSelectionFromThumbnail = false;
+                _isUpdatingThumbnailSelection = false;
+            }
+        }
+
+        var selectedIndices = GetSelectedPageIndices(doc);
+        if (selectedIndices.Count == 0)
+        {
+            selectedIndices = [pageIndex];
+        }
+
+        ShowThumbnailContextMenu(doc, selectedIndices, e.GetPosition(ThumbnailListView));
+        e.Handled = true;
+    }
+
+    private List<int> GetSelectedPageIndices(DocumentTabViewModel doc)
+    {
+        var indices = ThumbnailListView.SelectedItems
+            .OfType<PageThumbnailViewModel>()
+            .Select(vm => doc.Pages.IndexOf(vm))
+            .Where(i => i >= 0)
+            .Distinct()
+            .OrderBy(i => i)
+            .ToList();
+        if (indices.Count == 0 && doc.SelectedPageIndex >= 0)
+        {
+            indices.Add(doc.SelectedPageIndex);
+        }
+
+        return indices;
+    }
+
+    private void ShowThumbnailContextMenu(DocumentTabViewModel doc, IReadOnlyList<int> indices, Point position)
+    {
+        var flyout = new MenuFlyout();
+        var isMulti = indices.Count > 1;
+
+        MenuFlyoutItem AddItem(string resourceKey, Symbol symbol, Action action)
+        {
+            var item = new MenuFlyoutItem
+            {
+                Text = _resourceService.GetString(resourceKey),
+                Icon = new SymbolIcon(symbol)
+            };
+            item.Click += (_, _) => action();
+            flyout.Items.Add(item);
+            return item;
+        }
+
+        AddItem("ThumbnailMenuRotateLeft", Symbol.Rotate, () =>
+        {
+            doc.RotatePages(indices, -90);
+            AfterThumbnailBatchChange();
+        });
+        AddItem("ThumbnailMenuRotateRight", Symbol.Rotate, () =>
+        {
+            doc.RotatePages(indices, 90);
+            AfterThumbnailBatchChange();
+        });
+        AddItem("ThumbnailMenuDuplicate", Symbol.Copy, () =>
+        {
+            doc.DuplicatePages(indices);
+            AfterThumbnailBatchChange();
+        });
+        flyout.Items.Add(new MenuFlyoutSeparator());
+        AddItem("ThumbnailMenuInsertBlank", Symbol.Add, () =>
+        {
+            doc.InsertBlankPageAfter(indices[^1]);
+            AfterThumbnailBatchChange();
+        });
+        AddItem("ThumbnailMenuExport", Symbol.Save, () =>
+        {
+            _ = ExportSelectedPagesAsync(doc, indices);
+        });
+
+        var deleteItem = AddItem("ThumbnailMenuDelete", Symbol.Delete, () =>
+        {
+            _ = DeleteSelectedPagesAsync(doc, indices);
+        });
+        deleteItem.KeyboardAccelerators.Add(new KeyboardAccelerator { Key = VirtualKey.Delete });
+
+        flyout.ShowAt(ThumbnailListView, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions
+        {
+            Position = position
+        });
+    }
+
+    private void AfterThumbnailBatchChange()
+    {
+        ClearAnnotationSelection(renderPrevious: false);
+        _ = RebuildPageHostsAsync(scrollToSelectedPage: true, renderThumbnailsAfter: true);
+    }
+
+    private async Task ExportSelectedPagesAsync(DocumentTabViewModel doc, IReadOnlyList<int> indices)
+    {
+        if (ReferenceEquals(doc, _viewModel.ActiveDocument) == false)
+        {
+            return;
+        }
+
+        var pages = indices
+            .Where(i => i >= 0 && i < doc.Pages.Count)
+            .Select(i => doc.Pages[i].Model)
+            .ToList();
+        if (pages.Count == 0)
+        {
+            return;
+        }
+
+        var baseName = System.IO.Path.GetFileNameWithoutExtension(doc.FileName);
+        var savePicker = CreatePdfSavePicker($"{baseName}_pages.pdf");
+        var outputFile = await savePicker.PickSaveFileAsync();
+        if (outputFile is not null)
+        {
+            await _viewModel.ExportSelectedPagesAsync(pages, outputFile.Path);
+        }
+    }
+
+    private async Task DeleteSelectedPagesAsync(DocumentTabViewModel doc, IReadOnlyList<int> indices)
+    {
+        if (!ReferenceEquals(doc, _viewModel.ActiveDocument))
+        {
+            return;
+        }
+
+        if (indices.Count >= doc.PageCount)
+        {
+            _viewModel.ShowError(_resourceService.GetString("ErrorCannotDeleteLastPage"));
+            return;
+        }
+
+        var message = indices.Count == 1
+            ? _resourceService.Format("DialogDeletePageMessage", indices[0] + 1)
+            : _resourceService.Format("DialogDeletePagesMessage", indices.Count);
+        var dialog = new ContentDialog
+        {
+            Title = _resourceService.GetString("DialogConfirmTitle"),
+            Content = message,
+            PrimaryButtonText = _resourceService.GetString("DialogDelete"),
+            CloseButtonText = _resourceService.GetString("DialogCancel"),
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = RootGrid.XamlRoot
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        if (doc.DeletePages(indices))
+        {
+            AfterThumbnailBatchChange();
         }
     }
 
@@ -3159,7 +4312,79 @@ public sealed partial class MainWindow : Window
             _isUpdatingSelectionFromScroll = false;
         }
 
-        ScrollToPage(pageIndex, disableAnimation: false);
+        if (_viewModel.IsPageBrowserMode)
+        {
+            SyncPageBrowserSelection(scrollIntoView: true);
+        }
+        else
+        {
+            ScrollToPage(pageIndex, disableAnimation: false);
+        }
+    }
+
+    private void ViewModeToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_viewModel.HasActiveDocument)
+        {
+            UpdateViewModeToggleVisual();
+            return;
+        }
+
+        _viewModel.ViewMode = _viewModel.IsPageBrowserMode
+            ? DocumentViewMode.Standard
+            : DocumentViewMode.PageBrowser;
+    }
+
+    private void PageBrowserGridView_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isUpdatingPageBrowserSelection || _viewModel.ActiveDocument is null)
+        {
+            return;
+        }
+
+        if (PageBrowserGridView.SelectedIndex >= 0)
+        {
+            _viewModel.ActiveDocument.SelectedPageIndex = PageBrowserGridView.SelectedIndex;
+        }
+    }
+
+    private void PageBrowserItem_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        var doc = _viewModel.ActiveDocument;
+        if (doc is null || sender is not FrameworkElement { DataContext: PageThumbnailViewModel pageVm })
+        {
+            return;
+        }
+
+        var pageIndex = doc.Pages.IndexOf(pageVm);
+        if (pageIndex < 0)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        OpenPageFromBrowser(pageIndex);
+    }
+
+    private void OpenPageFromBrowser(int pageIndex)
+    {
+        var doc = _viewModel.ActiveDocument;
+        if (doc is null || pageIndex < 0 || pageIndex >= doc.Pages.Count)
+        {
+            return;
+        }
+
+        _isUpdatingSelectionFromScroll = true;
+        try
+        {
+            doc.SelectedPageIndex = pageIndex;
+        }
+        finally
+        {
+            _isUpdatingSelectionFromScroll = false;
+        }
+
+        _viewModel.ViewMode = DocumentViewMode.Standard;
     }
 
     // ─── 事件處理：檢視、工具、設定與檔案關聯 ─────────────────
@@ -3176,6 +4401,11 @@ public sealed partial class MainWindow : Window
         if (doc is null || doc.Pages.Count == 0)
         {
             return;
+        }
+
+        if (_viewModel.IsPageBrowserMode)
+        {
+            _viewModel.ViewMode = DocumentViewMode.Standard;
         }
 
         var pageIndex = Math.Clamp(doc.SelectedPageIndex, 0, doc.Pages.Count - 1);
@@ -3203,38 +4433,35 @@ public sealed partial class MainWindow : Window
     private void ToggleSidebar_Click(object sender, RoutedEventArgs e) =>
         _viewModel.IsSidebarOpen = !_viewModel.IsSidebarOpen;
 
-    private void ThemeSystem_Click(object sender, RoutedEventArgs e) =>
-        ApplyAppearance(_viewModel.Settings.ColorTheme, "System");
-
-    private void ThemeLight_Click(object sender, RoutedEventArgs e) =>
-        ApplyAppearance(_viewModel.Settings.ColorTheme, "Light");
-
-    private void ThemeDark_Click(object sender, RoutedEventArgs e) =>
-        ApplyAppearance(_viewModel.Settings.ColorTheme, "Dark");
-
     private void SelectBrowseTool_Click(object sender, RoutedEventArgs e) =>
-        _viewModel.SelectedToolMode = EditorToolMode.Browse;
+        SelectToolFromToolbar(EditorToolMode.Browse);
 
     private void SelectTextTool_Click(object sender, RoutedEventArgs e) =>
-        _viewModel.SelectedToolMode = EditorToolMode.Text;
+        SelectToolFromToolbar(EditorToolMode.Text);
 
     private void SelectHighlightTool_Click(object sender, RoutedEventArgs e) =>
-        _viewModel.SelectedToolMode = EditorToolMode.Highlight;
+        SelectToolFromToolbar(EditorToolMode.Highlight);
 
     private void SelectWhiteoutTool_Click(object sender, RoutedEventArgs e) =>
-        _viewModel.SelectedToolMode = EditorToolMode.Whiteout;
+        SelectToolFromToolbar(EditorToolMode.Whiteout);
 
     private void SelectInkTool_Click(object sender, RoutedEventArgs e) =>
-        _viewModel.SelectedToolMode = EditorToolMode.Ink;
+        SelectToolFromToolbar(EditorToolMode.Ink);
 
     private void SelectRectangleTool_Click(object sender, RoutedEventArgs e) =>
-        _viewModel.SelectedToolMode = EditorToolMode.Rectangle;
+        SelectToolFromToolbar(EditorToolMode.Rectangle);
 
     private void SelectEllipseTool_Click(object sender, RoutedEventArgs e) =>
-        _viewModel.SelectedToolMode = EditorToolMode.Ellipse;
+        SelectToolFromToolbar(EditorToolMode.Ellipse);
 
     private void SelectMosaicTool_Click(object sender, RoutedEventArgs e) =>
-        _viewModel.SelectedToolMode = EditorToolMode.Mosaic;
+        SelectToolFromToolbar(EditorToolMode.Mosaic);
+
+    private void SelectToolFromToolbar(EditorToolMode mode)
+    {
+        _viewModel.SelectTool(mode);
+        UpdateToolToggleState();
+    }
 
     private async void InsertImageAnnotation_Click(object sender, RoutedEventArgs e) =>
         await InsertImageFromPickerAsync();
@@ -3312,7 +4539,7 @@ public sealed partial class MainWindow : Window
             Child = assocCardContent
         };
 
-        // 顯示模式與五款主題色彩
+        // 顯示模式與十款主題色彩
         var modeItems = new List<(string Key, string Label)>
         {
             ("System", "跟隨系統"),
@@ -3375,9 +4602,33 @@ public sealed partial class MainWindow : Window
             Child = appearanceContent
         };
 
+        var preserveToggle = new ToggleSwitch
+        {
+            Header = _resourceService.GetString("SettingsPreserveEditableLabel"),
+            IsOn = _viewModel.Settings.PreserveEditableAnnotations
+        };
+        preserveToggle.Toggled += (_, _) =>
+        {
+            _viewModel.Settings.PreserveEditableAnnotations = preserveToggle.IsOn;
+        };
+        var savingContent = new StackPanel { Spacing = 8 };
+        savingContent.Children.Add(preserveToggle);
+        savingContent.Children.Add(new TextBlock
+        {
+            Text = _resourceService.GetString("SettingsPreserveEditableDescription"),
+            Style = (Style)Application.Current.Resources["AppCaptionTextStyle"],
+            TextWrapping = TextWrapping.Wrap
+        });
+        var savingCard = new Border
+        {
+            Style = (Style)Application.Current.Resources["AppCardBorderStyle"],
+            Child = savingContent
+        };
+
         var rootPanel = new StackPanel { Spacing = 12, MinWidth = 440 };
         rootPanel.Children.Add(assocCard);
         rootPanel.Children.Add(appearanceCard);
+        rootPanel.Children.Add(savingCard);
 
         var dialog = new ContentDialog
         {

@@ -40,11 +40,11 @@ public sealed class PageAnnotation
     /// <summary>圖片／簽名原始檔案位元組（PNG / JPEG）。</summary>
     public byte[]? ImageBytes { get; set; }
 
-    public PageAnnotation Clone()
+    public PageAnnotation Clone(bool newIdentity = false)
     {
         return new PageAnnotation
         {
-            Id = Id,
+            Id = newIdentity ? Guid.NewGuid() : Id,
             Kind = Kind,
             NormalizedX = NormalizedX,
             NormalizedY = NormalizedY,

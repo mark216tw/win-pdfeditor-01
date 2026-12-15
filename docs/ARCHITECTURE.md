@@ -1,14 +1,14 @@
 # 系統架構與技術文件（ARCHITECTURE）
 
-本文件說明「簡單PDF編輯器（SimplePdfEditor）」的技術架構、分層職責、核心服務、資料流、執行緒模型、建置設定與測試策略。版本對應：v1.7.0。
+本文件說明「簡單PDF編輯器（SimplePdfEditor）」的技術架構、分層職責、核心服務、資料流、執行緒模型、建置設定與測試策略。版本對應：v1.8.0。
 
 ## 1. 系統定位與設計原則
 
 - **平台**：Windows 11（Build 22000 以上）、x64，WinUI 3 未封裝桌面模式。
 - **離線優先**：所有 PDF 解析、渲染、編輯與匯出皆於本機完成，無網路功能與遙測。
-- **服務抽象**：渲染（`IPdfRenderService`）、編輯（`IPdfEditService`）、馬賽克（`IPageMosaicService`）、設定（`ISettingsService`）、檔案關聯（`IFileAssociationService`）與資源（`IResourceService`）皆以介面隔離，便於測試與未來替換實作。
-- **零原生渲染依賴（Phase 1）**：使用 Windows 11 內建 `Windows.Data.Pdf` 渲染頁面；PDF 結構操作與寫入使用 MIT 授權的 PDFsharp 6.2.4。
-- **非破壞性編輯模型**：開啟文件時僅建立頁面模型與標註模型；儲存時才重建 PDF 並將標註繪製寫入頁面內容。
+- **服務抽象**：渲染（`IPdfRenderService`）、編輯（`IPdfEditService`）、馬賽克（`IPageMosaicService`）、文字擷取搜尋（`IPdfTextService`）、可編輯標註旁檔（`IAnnotationStore`）、頁面匯出／列印（`IPageExportService`）、設定（`ISettingsService`）、檔案關聯（`IFileAssociationService`）與資源（`IResourceService`）皆以介面隔離，便於測試與未來替換實作。
+- **零原生渲染依賴（Phase 1）**：使用 Windows 11 內建 `Windows.Data.Pdf` 渲染頁面；PDF 結構操作與寫入使用 MIT 授權的 PDFsharp 6.2.4；文字層擷取使用 PdfPig 0.1.16。
+- **非破壞性編輯模型**：開啟文件時僅建立頁面模型與標註模型；儲存時可選擇保留可編輯標註（PDF 不含標註外觀＋`.annotations.json` 旁檔）或扁平化將標註繪製寫入 PDF 頁面內容。
 - **集中式套件管理**：套件版本統一宣告於 `Directory.Packages.props`，共用編譯設定集中於 `Directory.Build.props`。
 
 ## 2. 技術棧與套件
@@ -22,6 +22,8 @@
 | 啟動／DI／設定 | Microsoft.Extensions.Hosting | 10.0.5 | 泛型主機、DI、Configuration、Logging |
 | PDF 渲染 | Windows.Data.Pdf（WinRT） | 系統內建 | 頁面點陣渲染 |
 | PDF 結構編輯 | PDFsharp | 6.2.4 | 頁面匯入、合併、旋轉、標註繪製、存檔 |
+| PDF 文字擷取 | PdfPig | 0.1.16 | 文件搜尋、字元邊界與頁面文字複製 |
+| 單一實例 | Named Mutex／Named Pipe | Windows 內建 | 第二次啟動路徑轉交與前景喚醒 |
 | 密碼學傳遞依賴 | System.Security.Cryptography.Pkcs | 10.0.16 | 集中釘選版本，避免已知安全警告 |
 | 測試 | xUnit / xunit.runner.visualstudio / Microsoft.NET.Test.Sdk / coverlet.collector | 2.9.3 / 3.1.5 / 17.14.2 / 6.0.4 | 單元測試與覆蓋率收集 |
 
@@ -132,7 +134,7 @@ src/SimplePdfEditor/
     DocumentTabViewModel.cs       # 單一文件分頁與 Undo/Redo
     PageThumbnailViewModel.cs     # 縮圖項目
   Views/
-    MainWindow.xaml               # 選單、工具列、樣式列、TabView、側邊欄、畫布、狀態列
+    MainWindow.xaml               # 選單、工具列、TabView、側邊欄、畫布、頁面瀏覽、狀態列
     MainWindow.xaml.cs            # 頁面容器、虛擬化渲染、互動狀態機、對話框
   Services/
     IPdfRenderService.cs / WinRtPdfRenderService.cs
@@ -373,7 +375,7 @@ public interface IPageMosaicService
 | `MosaicHelper` | 方塊平均色馬賽克（BGRA）與像素順時針旋轉。 |
 | `ZoomFitHelper` | 依視窗寬度與頁面顯示寬度計算符合寬度的縮放比例並套用上下限。 |
 | `BitmapHelper` | 位元組轉 `BitmapImage`、讀取圖片像素尺寸。 |
-| `ThemeManager` | 五款主題色彩調色盤，獨立套用顯示模式與顏色主題至視覺根元素動態資源。 |
+| `ThemeManager` | 十款主題色彩調色盤，獨立套用顯示模式與顏色主題至視覺根元素動態資源。 |
 | `WindowStateHelper` | 取得 `AppWindow`、設定圖示、依 `DisplayArea.WorkArea` 還原與保存視窗狀態。 |
 | `NativeFileDialogHelper` | 以 Win32 `comdlg32.dll` 的 `GetOpenFileNameW` 實作圖片選取對話框並記憶上次資料夾。 |
 | `NativeCursorHelper` | 以 `LoadCursorFromFile` 載入自訂握拳游標（`Assets/Cursors/PanGrabbing.cur`），並以 `SetWindowSubclass` 攔截 `WM_SETCURSOR` 在平移期間強制套用。 |
@@ -399,7 +401,8 @@ flowchart LR
 - **畫布結構**：每個頁面為一個 `PageViewHost`，包含 `Border` 容器、`Grid`（`PageImage` + `OverlayCanvas`）。頁面重疊層（標註、選取框、控制點）由 `RenderAnnotationOverlayAsync` 依模型重建於 `OverlayCanvas`。
 - **虛擬化**：`_pageHosts` 為所有頁面的輕量容器；只有目前可視頁與上下一個視窗高度的緩衝頁會被渲染，`ViewChanged` 與尺寸變更時重新計算。
 - **圖片快取**：`_annotationImageCache`（`Dictionary<Guid, BitmapImage>`）依標註 Id 快取已解碼圖片與馬賽克影像，避免拖曳重繪時重複解碼造成閃爍。
-- **UI 啟用狀態**：`UpdateUiState()` 依目前文件與頁面狀態同步選單、工具列、分頁、縮圖與狀態列控制項；`UpdateToolToggleState()` 同步工具切換按鈕、樣式列群組可見性與提示文字。
+- **檢視模式**：`MainViewModel.ViewMode`（`DocumentViewMode.Standard`／`PageBrowser`）控制 `PageScrollViewer`、`PageBrowserPanel` 與側邊欄顯示；頁面瀏覽的 `GridView` 與左側縮圖共用 `DocumentTabViewModel.Pages`，雙擊縮圖設定目前頁面後切回標準模式。
+- **UI 啟用狀態**：`UpdateUiState()` 依目前文件、檢視模式與頁面狀態同步選單、工具列、分頁、縮圖與狀態列控制項；`UpdateToolToggleState()` 同步工具切換按鈕、主工具列標註屬性容器可見性與提示文字。
 
 ## 8. 執行緒模型與非同步設計
 
@@ -421,7 +424,7 @@ flowchart LR
 - `TargetPlatformMinVersion`：`10.0.22000.0`
 - `Nullable`：`enable`、`ImplicitUsings`：`enable`、`TreatWarningsAsErrors`：`true`
 - `Platforms` / `PlatformTarget` / `RuntimeIdentifiers`：`x64` / `x64` / `win-x64`
-- `Version`：`1.7.0`、`AssemblyVersion` / `FileVersion`：`1.7.0.0`
+- `Version`：`1.8.0`、`AssemblyVersion` / `FileVersion`：`1.8.0.0`
 - `Company`：`Mark`、`Product`：`簡單PDF編輯器`、`Copyright`：`Copyright © 2026 Mark`
 
 ### 9.2 應用程式專案設定（`SimplePdfEditor.csproj`）

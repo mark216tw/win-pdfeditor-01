@@ -13,6 +13,7 @@ namespace Com.Mark.SimplePdfEditor;
 public partial class App : Application
 {
     private readonly IHost _host;
+    private readonly SingleInstanceCoordinator _singleInstance = new();
     private MainWindow? _mainWindow;
 
     public App()
@@ -41,6 +42,9 @@ public partial class App : Application
                 services.AddSingleton<IPdfRenderService, WinRtPdfRenderService>();
                 services.AddSingleton<IPageMosaicService, PageMosaicService>();
                 services.AddSingleton<IPdfEditService, PdfSharpEditService>();
+                services.AddSingleton<IPdfTextService, PdfTextService>();
+                services.AddSingleton<IAnnotationStore, AnnotationStore>();
+                services.AddSingleton<IPageExportService, PageExportService>();
                 services.AddSingleton<MainViewModel>();
                 services.AddTransient<MainWindow>();
             })
@@ -60,8 +64,6 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        _mainWindow = _host.Services.GetRequiredService<MainWindow>();
-
         var startupFiles = Environment.GetCommandLineArgs()
             .Skip(1)
             .Where(arg => !string.IsNullOrWhiteSpace(arg)
@@ -69,11 +71,31 @@ public partial class App : Application
                 && File.Exists(arg))
             .ToList();
 
+        if (!_singleInstance.TryAcquire())
+        {
+            SingleInstanceCoordinator.TrySendActivation(startupFiles);
+            Exit();
+            return;
+        }
+
+        _mainWindow = _host.Services.GetRequiredService<MainWindow>();
+
         if (startupFiles.Count > 0)
         {
             _mainWindow.QueueStartupFiles(startupFiles);
         }
 
         _mainWindow.Activate();
+
+        _singleInstance.StartListening(files =>
+        {
+            var window = _mainWindow;
+            if (window is null)
+            {
+                return;
+            }
+
+            window.DispatcherQueue.TryEnqueue(() => window.OpenExternalFiles(files));
+        });
     }
 }

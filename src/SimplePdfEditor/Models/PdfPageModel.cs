@@ -27,17 +27,17 @@ public sealed class PdfPageModel
 
     public double EffectiveHeightPoints => RotationDegrees % 180 == 0 ? BaseHeightPoints : BaseWidthPoints;
 
-    public PdfPageModel Clone()
+    public PdfPageModel Clone(bool newIdentity = false)
     {
         return new PdfPageModel
         {
-            Id = Id,
+            Id = newIdentity ? Guid.NewGuid() : Id,
             SourceFilePath = SourceFilePath,
             SourcePageIndex = SourcePageIndex,
             RotationDegrees = RotationDegrees,
             BaseWidthPoints = BaseWidthPoints,
             BaseHeightPoints = BaseHeightPoints,
-            Annotations = Annotations.Select(a => a.Clone()).ToList()
+            Annotations = Annotations.Select(a => a.Clone(newIdentity)).ToList()
         };
     }
 }

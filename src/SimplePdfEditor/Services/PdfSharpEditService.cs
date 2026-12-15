@@ -57,7 +57,8 @@ public sealed class PdfSharpEditService : IPdfEditService
     public Task SaveDocumentAsync(
         IReadOnlyList<PdfPageModel> pages,
         string outputPath,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool flattenAnnotations = true)
     {
         ArgumentNullException.ThrowIfNull(pages);
         if (pages.Count == 0)
@@ -112,7 +113,7 @@ public sealed class PdfSharpEditService : IPdfEditService
                             targetPage.Rotate = (targetPage.Rotate + pageModel.RotationDegrees) % 360;
                         }
 
-                        if (pageModel.Annotations.Count > 0)
+                        if (flattenAnnotations && pageModel.Annotations.Count > 0)
                         {
                             DrawAnnotations(targetPage, pageModel);
                         }
@@ -205,7 +206,7 @@ public sealed class PdfSharpEditService : IPdfEditService
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pageModel);
-        return SaveDocumentAsync([pageModel], outputPath, cancellationToken);
+        return SaveDocumentAsync([pageModel], outputPath, cancellationToken, flattenAnnotations: true);
     }
 
     private static void DrawAnnotations(PdfPage page, PdfPageModel pageModel)
