@@ -2,9 +2,9 @@ using Com.Mark.SimplePdfEditor.Models;
 
 namespace Com.Mark.SimplePdfEditor.Services;
 
-public interface IPageBlurService
+public interface IPageMosaicService
 {
-    Task<byte[]?> CreateBlurPatchAsync(
+    Task<byte[]?> CreateMosaicPatchAsync(
         PdfPageModel page,
         double normalizedX,
         double normalizedY,

@@ -19,7 +19,11 @@ public static class ColorPalette
         new("ColorNamePurple", "#FF6A3AB2"),
         new("ColorNamePink", "#FFD81B60"),
         new("ColorNameHighlighterYellow", "#FFFFF176"),
-        new("ColorNameSkyBlue", "#FF64B5F6")
+        new("ColorNameSkyBlue", "#FF64B5F6"),
+        new("ColorNameBrown", "#FF795548"),
+        new("ColorNameLime", "#FF7CB342"),
+        new("ColorNameCyan", "#FF00ACC1"),
+        new("ColorNameViolet", "#FF8E24AA")
     ];
 
     public static PaletteColor? Find(string? hex)

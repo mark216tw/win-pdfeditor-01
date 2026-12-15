@@ -9,5 +9,5 @@ public enum EditorToolMode
     Ink,
     Rectangle,
     Ellipse,
-    GaussianBlur
+    Mosaic
 }

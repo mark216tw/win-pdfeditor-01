@@ -7,23 +7,23 @@ using Windows.Storage.Streams;
 
 namespace Com.Mark.SimplePdfEditor.Services;
 
-public sealed class PageBlurService : IPageBlurService
+public sealed class PageMosaicService : IPageMosaicService
 {
-    private const double BlurSigmaPoints = 6.0;
+    private const double MosaicBlockPoints = 8.0;
     private const int MinRenderWidth = 600;
     private const int MaxRenderWidth = 3600;
     private const double DesiredPatchLongSide = 1000.0;
 
     private readonly IPdfRenderService _renderService;
-    private readonly ILogger<PageBlurService> _logger;
+    private readonly ILogger<PageMosaicService> _logger;
 
-    public PageBlurService(IPdfRenderService renderService, ILogger<PageBlurService> logger)
+    public PageMosaicService(IPdfRenderService renderService, ILogger<PageMosaicService> logger)
     {
         _renderService = renderService;
         _logger = logger;
     }
 
-    public async Task<byte[]?> CreateBlurPatchAsync(
+    public async Task<byte[]?> CreateMosaicPatchAsync(
         PdfPageModel page,
         double normalizedX,
         double normalizedY,
@@ -37,7 +37,7 @@ public sealed class PageBlurService : IPageBlurService
             return null;
         }
 
-        var sourceRect = BlurRegionHelper.ToSourceRect(
+        var sourceRect = MosaicRegionHelper.ToSourceRect(
             normalizedX,
             normalizedY,
             normalizedWidth,
@@ -59,7 +59,7 @@ public sealed class PageBlurService : IPageBlurService
             cancellationToken).ConfigureAwait(false);
         if (pageBytes is null || pageBytes.Length == 0)
         {
-            throw new InvalidOperationException("無法渲染頁面內容以產生高斯模糊。");
+            throw new InvalidOperationException("無法從頁面內容產生馬賽克影像。");
         }
 
         var (pixels, pixelWidth, pixelHeight) = await DecodeToBgraAsync(pageBytes, cancellationToken).ConfigureAwait(false);
@@ -74,48 +74,31 @@ public sealed class PageBlurService : IPageBlurService
 
         var pageWidthPoints = Math.Max(1.0, page.BaseWidthPoints);
         var pixelsPerPoint = pixelWidth / pageWidthPoints;
-        var sigmaPixels = Math.Clamp(BlurSigmaPoints * pixelsPerPoint, 4.0, 120.0);
-        var padding = (int)Math.Ceiling(sigmaPixels * 3.0) + 1;
+        var blockPixels = Math.Clamp((int)Math.Round(MosaicBlockPoints * pixelsPerPoint), 2, 256);
 
-        var paddedLeft = Math.Max(0, left - padding);
-        var paddedTop = Math.Max(0, top - padding);
-        var paddedRight = Math.Min(pixelWidth, right + padding);
-        var paddedBottom = Math.Min(pixelHeight, bottom + padding);
-        var paddedWidth = paddedRight - paddedLeft;
-        var paddedHeight = paddedBottom - paddedTop;
-
-        var padded = new byte[paddedWidth * paddedHeight * 4];
-        for (var row = 0; row < paddedHeight; row++)
-        {
-            var sourceOffset = ((paddedTop + row) * pixelWidth + paddedLeft) * 4;
-            var targetOffset = row * paddedWidth * 4;
-            System.Buffer.BlockCopy(pixels, sourceOffset, padded, targetOffset, paddedWidth * 4);
-        }
-
-        var blurred = await Task.Run(
-            () => GaussianBlurHelper.BlurBgra(padded, paddedWidth, paddedHeight, sigmaPixels),
-            cancellationToken).ConfigureAwait(false);
-
-        var patch = new byte[regionWidth * regionHeight * 4];
-        var cropOffsetX = left - paddedLeft;
-        var cropOffsetY = top - paddedTop;
+        var region = new byte[regionWidth * regionHeight * 4];
         for (var row = 0; row < regionHeight; row++)
         {
-            var sourceOffset = ((cropOffsetY + row) * paddedWidth + cropOffsetX) * 4;
+            var sourceOffset = ((top + row) * pixelWidth + left) * 4;
             var targetOffset = row * regionWidth * 4;
-            System.Buffer.BlockCopy(blurred, sourceOffset, patch, targetOffset, regionWidth * 4);
+            System.Buffer.BlockCopy(pixels, sourceOffset, region, targetOffset, regionWidth * 4);
         }
 
-        var (orientedPatch, orientedWidth, orientedHeight) = GaussianBlurHelper.RotateClockwiseBgra(
-            patch,
+        var mosaic = await Task.Run(
+            () => MosaicHelper.PixelateBgra(region, regionWidth, regionHeight, blockPixels),
+            cancellationToken).ConfigureAwait(false);
+
+        var (orientedPatch, orientedWidth, orientedHeight) = MosaicHelper.RotateClockwiseBgra(
+            mosaic,
             regionWidth,
             regionHeight,
             page.RotationDegrees);
         var png = await EncodePngAsync(orientedPatch, orientedWidth, orientedHeight, cancellationToken).ConfigureAwait(false);
         _logger.LogDebug(
-            "已產生高斯模糊影像區塊：{Width}x{Height}，頁面渲染寬度 {RenderWidth}。",
+            "已產生馬賽克影像：{Width}x{Height}，方格 {BlockPixels}px，原始渲染寬度 {RenderWidth}。",
             orientedWidth,
             orientedHeight,
+            blockPixels,
             pixelWidth);
         return png;
     }

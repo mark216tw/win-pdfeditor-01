@@ -1,6 +1,6 @@
 namespace Com.Mark.SimplePdfEditor.Helpers;
 
-public static class BlurRegionHelper
+public static class MosaicRegionHelper
 {
     public static NormalizedRect ToSourceRect(double x, double y, double width, double height, int rotationDegrees)
     {

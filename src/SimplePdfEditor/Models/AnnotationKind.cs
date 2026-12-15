@@ -8,7 +8,7 @@ public enum AnnotationKind
     Ink,
     Rectangle,
     Ellipse,
-    GaussianBlur,
+    Mosaic,
     Image,
     Watermark
 }

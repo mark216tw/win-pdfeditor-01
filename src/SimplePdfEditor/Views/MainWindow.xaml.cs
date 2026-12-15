@@ -35,7 +35,7 @@ public sealed partial class MainWindow : Window
     private const double ResizeHandleSize = 9.0;
 
     private static readonly double[] FontSizeOptions = [10, 12, 14, 18, 24, 32, 48, 64, 72];
-    private static readonly double[] StrokeThicknessOptions = [1.5, 2.5, 4.0, 6.0];
+    private static readonly double[] StrokeThicknessOptions = [1.5, 2.5, 4.0, 6.0, 8.0, 10.0];
 
     private enum AnnotationEditDragMode
     {
@@ -67,12 +67,13 @@ public sealed partial class MainWindow : Window
 
     private readonly MainViewModel _viewModel;
     private readonly IPdfRenderService _renderService;
-    private readonly IPageBlurService _pageBlurService;
+    private readonly IPageMosaicService _pageMosaicService;
     private readonly IResourceService _resourceService;
     private readonly ILogger<MainWindow> _logger;
     private readonly AppWindow _appWindow;
     private readonly List<string> _queuedStartupFiles = [];
     private readonly List<PageViewHost> _pageHosts = [];
+    private List<string> _pageJumpItems = [];
 
     private CancellationTokenSource? _pageRenderCts;
     private CancellationTokenSource? _thumbnailRenderCts;
@@ -83,9 +84,9 @@ public sealed partial class MainWindow : Window
     private bool _isInitializingStyleBar;
     private bool _allowCloseWithoutPrompt;
 
-    // 拖曳繪製（畫筆／矩形／橢圓／螢光筆／白色遮罩／高斯模糊）狀態
+    // 拖曳繪製（畫筆／矩形／橢圓／螢光筆／白色遮罩／馬賽克）狀態
     private bool _isDrawing;
-    private bool _isBlurGenerating;
+    private bool _isMosaicGenerating;
     private PageViewHost? _drawingHost;
     private Point _dragStartPoint;
     private Polyline? _activeInkPreview;
@@ -129,11 +130,12 @@ public sealed partial class MainWindow : Window
     private double _zoomAnchorNormX = 0.5;
     private double _zoomAnchorNormY = 0.5;
     private Point _zoomAnchorViewportPoint;
+    private int _pendingFitWidthPageIndex = -1;
 
     public MainWindow(
         MainViewModel viewModel,
         IPdfRenderService renderService,
-        IPageBlurService pageBlurService,
+        IPageMosaicService pageMosaicService,
         IResourceService resourceService,
         ILogger<MainWindow> logger)
     {
@@ -141,7 +143,7 @@ public sealed partial class MainWindow : Window
 
         _viewModel = viewModel;
         _renderService = renderService;
-        _pageBlurService = pageBlurService;
+        _pageMosaicService = pageMosaicService;
         _resourceService = resourceService;
         _logger = logger;
 
@@ -149,6 +151,7 @@ public sealed partial class MainWindow : Window
         _appWindow = WindowStateHelper.GetAppWindow(this);
         WindowStateHelper.ConfigureWindowIcon(_appWindow);
         _appWindow.Closing += AppWindow_Closing;
+        NativeCursorHelper.Attach(WindowNative.GetWindowHandle(this));
 
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
         _viewModel.Documents.CollectionChanged += (_, _) => SyncDocumentTabs();
@@ -158,6 +161,10 @@ public sealed partial class MainWindow : Window
             {
                 _isPanning = false;
                 NativeCursorHelper.Reset();
+            }
+            else
+            {
+                NativeCursorHelper.Attach(WindowNative.GetWindowHandle(this));
             }
         };
 
@@ -175,7 +182,7 @@ public sealed partial class MainWindow : Window
             or AnnotationKind.Whiteout
             or AnnotationKind.Rectangle
             or AnnotationKind.Ellipse
-            or AnnotationKind.GaussianBlur
+            or AnnotationKind.Mosaic
             or AnnotationKind.Image
             or AnnotationKind.Highlight;
 
@@ -187,9 +194,15 @@ public sealed partial class MainWindow : Window
             ColorPaletteGrid.Children.Clear();
             ColorPaletteGrid.ColumnDefinitions.Clear();
             ColorPaletteGrid.RowDefinitions.Clear();
-            for (var i = 0; i < 4; i++)
+            const int colorColumns = 4;
+            var colorRows = (ColorPalette.All.Count + colorColumns - 1) / colorColumns;
+            for (var i = 0; i < colorColumns; i++)
             {
                 ColorPaletteGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            }
+
+            for (var i = 0; i < colorRows; i++)
+            {
                 ColorPaletteGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             }
 
@@ -207,8 +220,8 @@ public sealed partial class MainWindow : Window
                 };
                 AutomationProperties.SetName(swatch, _resourceService.Format("ColorSwatchAutomationFormat", colorName));
                 ToolTipService.SetToolTip(swatch, colorName);
-                Grid.SetColumn(swatch, i % 4);
-                Grid.SetRow(swatch, i / 4);
+                Grid.SetColumn(swatch, i % colorColumns);
+                Grid.SetRow(swatch, i / colorColumns);
                 swatch.Click += async (_, _) =>
                 {
                     _viewModel.SelectedColorHex = capturedHex;
@@ -524,6 +537,7 @@ public sealed partial class MainWindow : Window
         NextPageButton.IsEnabled = doc?.CanGoNext ?? false;
         ZoomInButton.IsEnabled = hasDoc;
         ZoomOutButton.IsEnabled = hasDoc;
+        FitToWidthButton.IsEnabled = hasDoc;
 
         PageIndicatorText.Text = doc is not null ? $"{doc.CurrentPageNumber} / {doc.PageCount}" : "0 / 0";
         ZoomPercentText.Text = doc?.ZoomPercentText ?? "100%";
@@ -541,7 +555,7 @@ public sealed partial class MainWindow : Window
         ToolbarInkToggle.IsChecked = _viewModel.IsInkMode;
         ToolbarRectangleToggle.IsChecked = _viewModel.IsRectangleMode;
         ToolbarEllipseToggle.IsChecked = _viewModel.IsEllipseMode;
-        ToolbarGaussianBlurToggle.IsChecked = _viewModel.IsGaussianBlurMode;
+        ToolbarMosaicToggle.IsChecked = _viewModel.IsMosaicMode;
 
         var selectedInfo = GetSelectedAnnotation();
         var hasSelectedAnnotation = selectedInfo is not null;
@@ -550,33 +564,32 @@ public sealed partial class MainWindow : Window
         var showFont = features.HasFlag(AnnotationStyleFeatures.Font) || features.HasFlag(AnnotationStyleFeatures.Bold);
         var showStroke = features.HasFlag(AnnotationStyleFeatures.Stroke);
         var hasStyle = showColor || showFont || showStroke;
+        var showEditText = selectedInfo?.Annotation.Kind == AnnotationKind.Text;
+        var showReplaceImage = selectedInfo?.Annotation.Kind == AnnotationKind.Image;
+        var hasAnnotationActions = showEditText || showReplaceImage;
 
         ColorStyleGroup.Visibility = ToVisibility(showColor);
         FontStyleGroup.Visibility = ToVisibility(showFont);
         StrokeStyleGroup.Visibility = ToVisibility(showStroke);
-        AnnotationActionsGroup.Visibility = ToVisibility(hasSelectedAnnotation);
+        AnnotationActionsGroup.Visibility = ToVisibility(hasAnnotationActions);
 
-        AnnotationStyleBar.Visibility = (hasStyle || hasSelectedAnnotation) && _viewModel.HasActiveDocument
+        AnnotationStyleBar.Visibility = (hasStyle || hasAnnotationActions) && _viewModel.HasActiveDocument
             ? Visibility.Visible
             : Visibility.Collapsed;
 
         FontGroupSeparator.Visibility = ToVisibility(showFont && showColor);
         StrokeGroupSeparator.Visibility = ToVisibility(showStroke && (showColor || showFont));
-        SelectedAnnotationActionsSeparator.Visibility = ToVisibility(hasSelectedAnnotation && hasStyle);
+        SelectedAnnotationActionsSeparator.Visibility = ToVisibility(hasAnnotationActions && hasStyle);
 
-        DeleteSelectedAnnotationButton.Visibility = hasSelectedAnnotation ? Visibility.Visible : Visibility.Collapsed;
-        EditSelectedTextButton.Visibility = selectedInfo?.Annotation.Kind == AnnotationKind.Text
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        ReplaceSelectedImageButton.Visibility = selectedInfo?.Annotation.Kind == AnnotationKind.Image
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+        ToolbarDeleteAnnotationButton.IsEnabled = hasSelectedAnnotation;
+        EditSelectedTextButton.Visibility = ToVisibility(showEditText);
+        ReplaceSelectedImageButton.Visibility = ToVisibility(showReplaceImage);
 
         ToolHintText.Text = _viewModel.SelectedToolMode switch
         {
             EditorToolMode.Browse => _viewModel.HasActiveDocument ? _resourceService.GetString("BrowseHintText") : string.Empty,
             EditorToolMode.Ink or EditorToolMode.Rectangle or EditorToolMode.Ellipse
-                or EditorToolMode.Highlight or EditorToolMode.Whiteout or EditorToolMode.GaussianBlur =>
+                or EditorToolMode.Highlight or EditorToolMode.Whiteout or EditorToolMode.Mosaic =>
                 _resourceService.GetString("DragDrawHintText"),
             _ => _resourceService.GetString("AnnotationHintText")
         };
@@ -707,6 +720,7 @@ public sealed partial class MainWindow : Window
         var doc = _viewModel.ActiveDocument;
         if (doc is null || _pageHosts.Count != doc.Pages.Count)
         {
+            _pendingFitWidthPageIndex = -1;
             ClearZoomAnchor();
             await RebuildPageHostsAsync(scrollToSelectedPage: true);
             return;
@@ -739,7 +753,24 @@ public sealed partial class MainWindow : Window
             host.IsOverlayRendered = false;
         }
 
-        if (_hasPendingZoomAnchor && _zoomAnchorPageIndex >= 0 && _zoomAnchorPageIndex < _pageHosts.Count)
+        if (_pendingFitWidthPageIndex >= 0)
+        {
+            var fitPageIndex = Math.Clamp(_pendingFitWidthPageIndex, 0, _pageHosts.Count - 1);
+            _pendingFitWidthPageIndex = -1;
+            ClearZoomAnchor();
+            var activeDoc = doc;
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (token.IsCancellationRequested || !ReferenceEquals(_viewModel.ActiveDocument, activeDoc))
+                {
+                    return;
+                }
+
+                PageScrollViewer.UpdateLayout();
+                ScrollToPage(fitPageIndex, disableAnimation: true);
+            });
+        }
+        else if (_hasPendingZoomAnchor && _zoomAnchorPageIndex >= 0 && _zoomAnchorPageIndex < _pageHosts.Count)
         {
             var anchorPageIndex = _zoomAnchorPageIndex;
             var anchorNormX = _zoomAnchorNormX;
@@ -1331,7 +1362,7 @@ public sealed partial class MainWindow : Window
                     };
                     break;
 
-                case AnnotationKind.GaussianBlur:
+                case AnnotationKind.Mosaic:
                     if (annotation.ImageBytes is { Length: > 0 })
                     {
                         if (!_annotationImageCache.TryGetValue(annotation.Id, out var blurBitmap))
@@ -1882,7 +1913,7 @@ public sealed partial class MainWindow : Window
     {
         if (sender is not Canvas { Tag: PageViewHost host } canvas
             || _viewModel.ActiveDocument is null
-            || _isBlurGenerating)
+            || _isMosaicGenerating)
         {
             return;
         }
@@ -1931,13 +1962,13 @@ public sealed partial class MainWindow : Window
         var normX = Math.Clamp(pos.X / canvasWidth, 0.0, 0.96);
         var normY = Math.Clamp(pos.Y / canvasHeight, 0.0, 0.96);
 
-        // 拖曳型工具：畫筆、矩形、橢圓、螢光筆、白色遮罩、高斯模糊
+        // 拖曳型工具：畫筆、矩形、橢圓、螢光筆、白色遮罩、馬賽克
         if (_viewModel.SelectedToolMode is EditorToolMode.Ink
             or EditorToolMode.Rectangle
             or EditorToolMode.Ellipse
             or EditorToolMode.Highlight
             or EditorToolMode.Whiteout
-            or EditorToolMode.GaussianBlur)
+            or EditorToolMode.Mosaic)
         {
             _isDrawing = true;
             _drawingHost = host;
@@ -2208,7 +2239,7 @@ public sealed partial class MainWindow : Window
             _editDragHadAdorner = false;
             canvas.ReleasePointerCapture(e.Pointer);
 
-            var blurRegenerated = false;
+            var mosaicRegenerated = false;
             var editDoc = _viewModel.ActiveDocument;
             if (moved && annotation is not null && editDoc is not null && host.DisplayWidth > 0 && host.DisplayHeight > 0)
             {
@@ -2217,13 +2248,13 @@ public sealed partial class MainWindow : Window
                 var normalizedWidth = Math.Clamp(newWidth / host.DisplayWidth, 0.01, 1.0);
                 var normalizedHeight = Math.Clamp(newHeight / host.DisplayHeight, 0.01, 1.0);
 
-                if (annotation.Kind == AnnotationKind.GaussianBlur)
+                if (annotation.Kind == AnnotationKind.Mosaic)
                 {
                     byte[]? patch = null;
-                    _isBlurGenerating = true;
+                    _isMosaicGenerating = true;
                     try
                     {
-                        patch = await _pageBlurService.CreateBlurPatchAsync(
+                        patch = await _pageMosaicService.CreateMosaicPatchAsync(
                             host.Model,
                             normalizedX,
                             normalizedY,
@@ -2232,12 +2263,12 @@ public sealed partial class MainWindow : Window
                     }
                     catch (Exception ex)
                     {
-                        _logger.LogError(ex, "重新產生高斯模糊標註失敗。");
-                        _viewModel.ShowError(_resourceService.Format("ErrorBlurFailed", ex.Message));
+                        _logger.LogError(ex, "重新產生馬賽克標註失敗。");
+                        _viewModel.ShowError(_resourceService.Format("ErrorMosaicFailed", ex.Message));
                     }
                     finally
                     {
-                        _isBlurGenerating = false;
+                        _isMosaicGenerating = false;
                     }
 
                     if (patch is not null && ReferenceEquals(_viewModel.ActiveDocument, editDoc))
@@ -2251,7 +2282,7 @@ public sealed partial class MainWindow : Window
                             a.NormalizedHeight = normalizedHeight;
                             a.ImageBytes = patch;
                         });
-                        blurRegenerated = true;
+                        mosaicRegenerated = true;
                     }
                 }
                 else
@@ -2272,7 +2303,7 @@ public sealed partial class MainWindow : Window
                 SyncStyleBarFromSelectedAnnotation();
             }
 
-            if (!moved || !hadAdorner || blurRegenerated || annotation?.Kind == AnnotationKind.GaussianBlur)
+            if (!moved || !hadAdorner || mosaicRegenerated || annotation?.Kind == AnnotationKind.Mosaic)
             {
                 await RenderAnnotationOverlayAsync(host);
             }
@@ -2295,7 +2326,7 @@ public sealed partial class MainWindow : Window
 
         if (doc is not null && canvasWidth > 0 && canvasHeight > 0)
         {
-            PageAnnotation? pendingBlur = null;
+            PageAnnotation? pendingMosaic = null;
             if (_activeInkPreview is not null && _activeInkPoints.Count >= 2)
             {
                 var inkAnnotation = new PageAnnotation
@@ -2319,11 +2350,11 @@ public sealed partial class MainWindow : Window
                 var normalizedWidth = Math.Clamp(_activeShapePreview.Width / canvasWidth, 0.01, 1.0);
                 var normalizedHeight = Math.Clamp(_activeShapePreview.Height / canvasHeight, 0.01, 1.0);
 
-                if (mode == EditorToolMode.GaussianBlur)
+                if (mode == EditorToolMode.Mosaic)
                 {
-                    pendingBlur = new PageAnnotation
+                    pendingMosaic = new PageAnnotation
                     {
-                        Kind = AnnotationKind.GaussianBlur,
+                        Kind = AnnotationKind.Mosaic,
                         NormalizedX = boundsX,
                         NormalizedY = boundsY,
                         NormalizedWidth = normalizedWidth,
@@ -2359,9 +2390,9 @@ public sealed partial class MainWindow : Window
             _activeShapePreview = null;
             _activeInkPoints.Clear();
 
-            if (pendingBlur is not null && ReferenceEquals(_viewModel.ActiveDocument, doc))
+            if (pendingMosaic is not null && ReferenceEquals(_viewModel.ActiveDocument, doc))
             {
-                await AddBlurAnnotationAsync(doc, host, pendingBlur);
+                await AddMosaicAnnotationAsync(doc, host, pendingMosaic);
             }
             else
             {
@@ -2376,21 +2407,21 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task AddBlurAnnotationAsync(DocumentTabViewModel doc, PageViewHost host, PageAnnotation annotation)
+    private async Task AddMosaicAnnotationAsync(DocumentTabViewModel doc, PageViewHost host, PageAnnotation annotation)
     {
         if (host.Model.IsBlankPage)
         {
-            _viewModel.ShowInfo(_resourceService.GetString("InfoBlurBlankPage"));
+            _viewModel.ShowInfo(_resourceService.GetString("InfoMosaicBlankPage"));
             await RenderAnnotationOverlayAsync(host);
             return;
         }
 
-        _isBlurGenerating = true;
+        _isMosaicGenerating = true;
         byte[]? patch = null;
         var failed = false;
         try
         {
-            patch = await _pageBlurService.CreateBlurPatchAsync(
+            patch = await _pageMosaicService.CreateMosaicPatchAsync(
                 host.Model,
                 annotation.NormalizedX,
                 annotation.NormalizedY,
@@ -2400,12 +2431,12 @@ public sealed partial class MainWindow : Window
         catch (Exception ex)
         {
             failed = true;
-            _logger.LogError(ex, "產生高斯模糊標註失敗。");
-            _viewModel.ShowError(_resourceService.Format("ErrorBlurFailed", ex.Message));
+            _logger.LogError(ex, "產生馬賽克標註失敗。");
+            _viewModel.ShowError(_resourceService.Format("ErrorMosaicFailed", ex.Message));
         }
         finally
         {
-            _isBlurGenerating = false;
+            _isMosaicGenerating = false;
         }
 
         if (patch is not null
@@ -2419,7 +2450,7 @@ public sealed partial class MainWindow : Window
         }
         else if (!failed && patch is null)
         {
-            _viewModel.ShowError(_resourceService.GetString("ErrorBlurInvalidRegion"));
+            _viewModel.ShowError(_resourceService.GetString("ErrorMosaicInvalidRegion"));
         }
 
         if (host.PageIndex >= 0 && host.PageIndex < _pageHosts.Count && ReferenceEquals(_pageHosts[host.PageIndex], host))
@@ -3075,41 +3106,60 @@ public sealed partial class MainWindow : Window
 
     private void PageJumpFlyout_Opening(object sender, object e)
     {
-        PageJumpListView.Items.Clear();
         var doc = _viewModel.ActiveDocument;
         if (doc is null || doc.PageCount == 0)
         {
+            _pageJumpItems = [];
+            PageJumpListView.ItemsSource = null;
             return;
         }
 
+        var items = new List<string>(doc.PageCount);
         for (var pageNumber = 1; pageNumber <= doc.PageCount; pageNumber++)
         {
-            var item = new ListViewItem
-            {
-                Content = _resourceService.Format("PageJumpItemFormat", pageNumber),
-                Tag = pageNumber,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch
-            };
-            if (pageNumber == doc.CurrentPageNumber)
-            {
-                item.FontWeight = FontWeights.Bold;
-            }
-
-            PageJumpListView.Items.Add(item);
+            items.Add(_resourceService.Format("PageJumpItemFormat", pageNumber));
         }
+
+        _pageJumpItems = items;
+        PageJumpListView.ItemsSource = items;
     }
 
     private void PageJumpListView_ItemClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is not ListViewItem { Tag: int pageNumber } || _viewModel.ActiveDocument is null)
+        if (_viewModel.ActiveDocument is null || e.ClickedItem is not string clickedLabel)
         {
             return;
         }
 
-        var targetIndex = Math.Clamp(pageNumber - 1, 0, _viewModel.ActiveDocument.PageCount - 1);
+        var targetIndex = _pageJumpItems.IndexOf(clickedLabel);
+        if (targetIndex < 0 || targetIndex >= _viewModel.ActiveDocument.PageCount)
+        {
+            return;
+        }
+
         PageJumpFlyout.Hide();
-        _viewModel.ActiveDocument.SelectedPageIndex = targetIndex;
-        ScrollToPage(targetIndex, disableAnimation: false);
+        NavigateToPage(targetIndex);
+    }
+
+    private void NavigateToPage(int pageIndex)
+    {
+        var doc = _viewModel.ActiveDocument;
+        if (doc is null || pageIndex < 0 || pageIndex >= doc.PageCount)
+        {
+            return;
+        }
+
+        _isUpdatingSelectionFromScroll = true;
+        try
+        {
+            doc.SelectedPageIndex = pageIndex;
+        }
+        finally
+        {
+            _isUpdatingSelectionFromScroll = false;
+        }
+
+        ScrollToPage(pageIndex, disableAnimation: false);
     }
 
     // ─── 事件處理：檢視、工具、設定與檔案關聯 ─────────────────
@@ -3119,6 +3169,36 @@ public sealed partial class MainWindow : Window
     private void ZoomOut_Click(object sender, RoutedEventArgs e) => _viewModel.ZoomOut();
 
     private void ResetZoom_Click(object sender, RoutedEventArgs e) => _viewModel.ResetZoom();
+
+    private void FitToWindow_Click(object sender, RoutedEventArgs e)
+    {
+        var doc = _viewModel.ActiveDocument;
+        if (doc is null || doc.Pages.Count == 0)
+        {
+            return;
+        }
+
+        var pageIndex = Math.Clamp(doc.SelectedPageIndex, 0, doc.Pages.Count - 1);
+        var page = doc.Pages[pageIndex].Model;
+        var viewportWidth = PageScrollViewer.ViewportWidth > 0
+            ? PageScrollViewer.ViewportWidth
+            : PageViewportHost.ActualWidth;
+        var pageDisplayWidth = page.EffectiveWidthPoints * PageDisplayScale;
+        var targetZoom = ZoomFitHelper.CalculateFitWidthZoom(
+            viewportWidth,
+            pageDisplayWidth,
+            _viewModel.MinZoom,
+            _viewModel.MaxZoom);
+
+        if (Math.Abs(doc.ZoomFactor - targetZoom) < 0.0001)
+        {
+            ScrollToPage(pageIndex, disableAnimation: true);
+            return;
+        }
+
+        _pendingFitWidthPageIndex = pageIndex;
+        doc.ZoomFactor = targetZoom;
+    }
 
     private void ToggleSidebar_Click(object sender, RoutedEventArgs e) =>
         _viewModel.IsSidebarOpen = !_viewModel.IsSidebarOpen;
@@ -3153,8 +3233,8 @@ public sealed partial class MainWindow : Window
     private void SelectEllipseTool_Click(object sender, RoutedEventArgs e) =>
         _viewModel.SelectedToolMode = EditorToolMode.Ellipse;
 
-    private void SelectGaussianBlurTool_Click(object sender, RoutedEventArgs e) =>
-        _viewModel.SelectedToolMode = EditorToolMode.GaussianBlur;
+    private void SelectMosaicTool_Click(object sender, RoutedEventArgs e) =>
+        _viewModel.SelectedToolMode = EditorToolMode.Mosaic;
 
     private async void InsertImageAnnotation_Click(object sender, RoutedEventArgs e) =>
         await InsertImageFromPickerAsync();

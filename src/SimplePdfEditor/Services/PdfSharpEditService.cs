@@ -263,40 +263,40 @@ public sealed class PdfSharpEditService : IPdfEditService
                     gfx.DrawEllipse(ellipsePen, rect);
                     break;
 
-                case AnnotationKind.GaussianBlur:
+                case AnnotationKind.Mosaic:
                     if (annotation.ImageBytes is { Length: > 0 })
                     {
-                        var sourceRect = BlurRegionHelper.ToSourceRect(
+                        var sourceRect = MosaicRegionHelper.ToSourceRect(
                             annotation.NormalizedX,
                             annotation.NormalizedY,
                             annotation.NormalizedWidth,
                             annotation.NormalizedHeight,
                             pageModel.RotationDegrees);
-                        var blurRect = new XRect(
+                        var mosaicRect = new XRect(
                             sourceRect.X * pageWidth,
                             sourceRect.Y * pageHeight,
                             Math.Max(8.0, sourceRect.Width * pageWidth),
                             Math.Max(8.0, sourceRect.Height * pageHeight));
-                        using var blurStream = new MemoryStream(annotation.ImageBytes, writable: false);
-                        using var blurImage = XImage.FromStream(blurStream);
-                        var blurRotation = BlurRegionHelper.NormalizeDegrees(pageModel.RotationDegrees);
-                        if (blurRotation == 0)
+                        using var mosaicStream = new MemoryStream(annotation.ImageBytes, writable: false);
+                        using var mosaicImage = XImage.FromStream(mosaicStream);
+                        var mosaicRotation = MosaicRegionHelper.NormalizeDegrees(pageModel.RotationDegrees);
+                        if (mosaicRotation == 0)
                         {
-                            gfx.DrawImage(blurImage, blurRect);
+                            gfx.DrawImage(mosaicImage, mosaicRect);
                         }
                         else
                         {
                             var state = gfx.Save();
                             try
                             {
-                                var centerX = blurRect.X + (blurRect.Width / 2.0);
-                                var centerY = blurRect.Y + (blurRect.Height / 2.0);
-                                var preRotationWidth = blurRotation is 90 or 270 ? blurRect.Height : blurRect.Width;
-                                var preRotationHeight = blurRotation is 90 or 270 ? blurRect.Width : blurRect.Height;
+                                var centerX = mosaicRect.X + (mosaicRect.Width / 2.0);
+                                var centerY = mosaicRect.Y + (mosaicRect.Height / 2.0);
+                                var preRotationWidth = mosaicRotation is 90 or 270 ? mosaicRect.Height : mosaicRect.Width;
+                                var preRotationHeight = mosaicRotation is 90 or 270 ? mosaicRect.Width : mosaicRect.Height;
                                 gfx.TranslateTransform(centerX, centerY);
-                                gfx.RotateTransform(-blurRotation);
+                                gfx.RotateTransform(-mosaicRotation);
                                 gfx.DrawImage(
-                                    blurImage,
+                                    mosaicImage,
                                     new XRect(
                                         -preRotationWidth / 2.0,
                                         -preRotationHeight / 2.0,

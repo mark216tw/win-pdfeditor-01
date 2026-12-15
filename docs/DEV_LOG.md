@@ -4,6 +4,33 @@
 
 ---
 
+## 2026-12-15 - v1.7.0
+
+### 目標
+修正拖曳平移游標與跳頁操作，新增點擊縮放百分比符合寬度、將高斯模糊改為馬賽克、擴充色盤與線寬、重繪矩形／橢圓／馬賽克圖示，並把刪除標註按鈕移到主工具列。
+
+### 變更
+- `Helpers/NativeCursorHelper.cs`、`Views/MainWindow.xaml.cs`：以 `SetWindowSubclass` 攔截主視窗與所有子視窗的 `WM_SETCURSOR`／`WM_MOUSEMOVE`，平移期間在 WinUI 處理後強制顯示 `PanGrabbing.cur`，避免游標被重設；視窗啟用與開始平移時確保掛載。
+- `Helpers/ZoomFitHelper.cs`、`Views/MainWindow.xaml(.cs)`、`ViewModels/MainViewModel.cs`：縮放百分比改為按鈕，點擊依目前頁面寬度與視窗寬度計算符合寬度的縮放比例，限制於設定的縮放範圍並捲動至目前頁面。
+- `Views/MainWindow.xaml(.cs)`：跳頁清單改用字串項目來源與穩定的索引查詢，新增 `NavigateToPage` 單一導覽流程，避免重複 `ScrollToPage`。
+- `Models/EditorToolMode.cs`、`Models/AnnotationKind.cs`、`ViewModels/MainViewModel.cs`、`Services/IPageMosaicService.cs`、`Services/PageMosaicService.cs`、`Helpers/MosaicHelper.cs`、`Helpers/MosaicRegionHelper.cs`、`Services/PdfSharpEditService.cs`、`App.xaml.cs`：高斯模糊全面更名並改為 8 PDF pt 方塊平均色的馬賽克演算法，保留旋轉、Undo/Redo、PDF 匯出流程。
+- `Helpers/ColorPalette.cs`、`Strings/zh-Hant/Resources.resw`：色盤由 16 色增加到 20 色（新增棕、萊姆綠、青、紫羅蘭），色盤改為 4 欄 × 5 列。
+- `Views/MainWindow.xaml(.cs)`：新增 8、10 線寬選項；重繪矩形外框、橢圓外框與馬賽克圖示；刪除標註按鈕移到主工具列並只顯示圖示，依是否有選取標註啟用；樣式列只保留編輯文字／更換圖片動作。
+- `tests/SimplePdfEditor.Tests/EditorEnhancementTests.cs`：更新 20 色、馬賽克與座標測試，新增符合寬度縮放計算測試。
+- `Directory.Build.props`、`README.md`、`CHANGELOG.md`、`RELEASE_NOTES.md`、`docs/USER_GUIDE.md`、`docs/DESIGN.md`、`docs/ARCHITECTURE.md`、`docs/PRIVACY.md`：版本提升至 `1.7.0` 並更新功能說明。
+
+### 問題與解法
+- WinUI 3 指標事件中直接呼叫 `SetCursor` 會被 XAML 的游標管理覆蓋，且實際接收滑鼠訊息的是 XAML 內容子視窗而非主視窗 → 以 `EnumChildWindows` 子類別化主視窗與所有子視窗，攔截 `WM_SETCURSOR` 並在 `WM_MOUSEMOVE` 處理完成後再次套用握拳游標。
+- 跳頁清單直接將 `ListViewItem` 加入 `Items` 會使 `ClickedItem` 型別與預期不符，且設定頁碼後又額外呼叫一次 `ScrollToPage` → 改用資料項目來源、以儲存清單取得索引，並統一由 `NavigateToPage` 設定頁碼與捲動。
+- 高斯模糊改為馬賽克需同時處理裁切、方格平均、頁面旋轉與 PDF 匯出 → 沿用原本的渲染裁切與旋轉管線，僅替換核心為方塊平均演算法並同步更名所有型別與資源鍵。
+- 建置時既有 `SimplePdfEditor.exe` 正在執行造成檔案鎖定 → 先以暫存 artifacts 路徑完成編譯與測試，最終驗證前需關閉執行中的應用程式。
+
+### 待辦／已知限制
+- 馬賽克方格大小固定約 8 PDF pt，暫不提供強度調整。
+- 需於 Windows 11 桌面環境手動驗證握拳游標、符合寬度、跳頁、20 色色盤、8／10 線寬、工具列刪除按鈕、圖示與馬賽克效果。
+
+---
+
 ## 2026-12-15 - v1.6.0（專案文件與 MIT 開源授權）
 
 ### 目標

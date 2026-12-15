@@ -55,7 +55,7 @@
   <data name="MenuToolsInk.Text" xml:space="preserve"><value>手繪畫筆</value></data>
   <data name="MenuToolsRectangle.Text" xml:space="preserve"><value>矩形外框</value></data>
   <data name="MenuToolsEllipse.Text" xml:space="preserve"><value>橢圓外框</value></data>
-  <data name="MenuToolsGaussianBlur.Text" xml:space="preserve"><value>高斯模糊</value></data>
+  <data name="MenuToolsMosaic.Text" xml:space="preserve"><value>馬賽克</value></data>
   <data name="MenuToolsImage.Text" xml:space="preserve"><value>插入圖片／電子簽名</value></data>
   <data name="MenuToolsWatermark.Text" xml:space="preserve"><value>加入浮水印...</value></data>
   <data name="MenuToolsPageNumbers.Text" xml:space="preserve"><value>批次加入頁碼</value></data>
@@ -77,8 +77,11 @@
   <data name="ToolbarInk.Label" xml:space="preserve"><value>畫筆</value></data>
   <data name="ToolbarRectangle.Label" xml:space="preserve"><value>矩形</value></data>
   <data name="ToolbarEllipse.Label" xml:space="preserve"><value>橢圓</value></data>
-  <data name="ToolbarGaussianBlur.Label" xml:space="preserve"><value>模糊</value></data>
-  <data name="ToolbarGaussianBlur.ToolTipService.ToolTip" xml:space="preserve"><value>高斯模糊（按住拖曳選取範圍）</value></data>
+  <data name="ToolbarMosaic.Label" xml:space="preserve"><value>馬賽克</value></data>
+  <data name="ToolbarMosaic.ToolTipService.ToolTip" xml:space="preserve"><value>馬賽克（按住拖曳選取範圍）</value></data>
+  <data name="ToolbarDeleteAnnotation.Label" xml:space="preserve"><value>刪除標註</value></data>
+  <data name="ToolbarDeleteAnnotation.ToolTipService.ToolTip" xml:space="preserve"><value>刪除選取標註</value></data>
+  <data name="ToolbarZoomFitWidth.ToolTipService.ToolTip" xml:space="preserve"><value>符合寬度</value></data>
   <data name="ToolbarImage.Label" xml:space="preserve"><value>圖片</value></data>
   <data name="ToolbarRotateLeft.Label" xml:space="preserve"><value>左旋</value></data>
   <data name="ToolbarRotateRight.Label" xml:space="preserve"><value>右旋</value></data>
@@ -112,13 +115,16 @@
   <data name="ColorNamePink" xml:space="preserve"><value>桃紅色</value></data>
   <data name="ColorNameHighlighterYellow" xml:space="preserve"><value>螢光黃色</value></data>
   <data name="ColorNameSkyBlue" xml:space="preserve"><value>天藍色</value></data>
+  <data name="ColorNameBrown" xml:space="preserve"><value>棕色</value></data>
+  <data name="ColorNameLime" xml:space="preserve"><value>萊姆綠</value></data>
+  <data name="ColorNameCyan" xml:space="preserve"><value>青色</value></data>
+  <data name="ColorNameViolet" xml:space="preserve"><value>紫羅蘭色</value></data>
   <data name="StyleBarFontSizeLabel.Text" xml:space="preserve"><value>字級：</value></data>
   <data name="StyleBarBoldToggle.Content" xml:space="preserve"><value>B</value></data>
   <data name="StyleBarBoldToggle.ToolTipService.ToolTip" xml:space="preserve"><value>粗體</value></data>
   <data name="StyleBarStrokeLabel.Text" xml:space="preserve"><value>線寬：</value></data>
   <data name="StyleBarEditTextButton.Content" xml:space="preserve"><value>編輯文字</value></data>
   <data name="StyleBarReplaceImageButton.Content" xml:space="preserve"><value>更換圖片</value></data>
-  <data name="StyleBarDeleteAnnotationButton.Content" xml:space="preserve"><value>刪除標註</value></data>
   <data name="ToolbarZoomOut.ToolTipService.ToolTip" xml:space="preserve"><value>縮小 (Ctrl+-)</value></data>
   <data name="ToolbarZoomIn.ToolTipService.ToolTip" xml:space="preserve"><value>放大 (Ctrl++)</value></data>
   <data name="ToolbarPrevPage.ToolTipService.ToolTip" xml:space="preserve"><value>上一頁</value></data>
@@ -164,9 +170,9 @@
   <data name="ErrorSaveFailed" xml:space="preserve"><value>儲存 PDF 失敗：{0}</value></data>
   <data name="ErrorMergeFailed" xml:space="preserve"><value>合併 PDF 失敗：{0}</value></data>
   <data name="ErrorInvalidImage" xml:space="preserve"><value>無法讀取選取的圖片檔案，請確認格式為 PNG 或 JPG。</value></data>
-  <data name="ErrorBlurFailed" xml:space="preserve"><value>套用高斯模糊失敗：{0}</value></data>
-  <data name="ErrorBlurInvalidRegion" xml:space="preserve"><value>選取的模糊範圍無效，請重新拖曳較大的範圍。</value></data>
-  <data name="InfoBlurBlankPage" xml:space="preserve"><value>空白頁沒有可模糊的內容。</value></data>
+  <data name="ErrorMosaicFailed" xml:space="preserve"><value>套用馬賽克失敗：{0}</value></data>
+  <data name="ErrorMosaicInvalidRegion" xml:space="preserve"><value>選取的馬賽克範圍無效，請重新拖曳較大的範圍。</value></data>
+  <data name="InfoMosaicBlankPage" xml:space="preserve"><value>空白頁沒有可套用馬賽克的內容。</value></data>
   <data name="DragDrawHintText" xml:space="preserve"><value>在頁面空白處按住左鍵拖曳即可繪製；點擊既有標註可選取、移動或縮放</value></data>
   <data name="DialogWatermarkTitle" xml:space="preserve"><value>加入浮水印</value></data>
   <data name="DialogWatermarkPlaceholder" xml:space="preserve"><value>例如：機密文件 / 僅供內部參考</value></data>

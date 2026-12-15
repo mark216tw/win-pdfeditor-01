@@ -39,7 +39,7 @@ public partial class App : Application
                 services.AddSingleton<ISettingsService, SettingsService>();
                 services.AddSingleton<IFileAssociationService, WindowsFileAssociationService>();
                 services.AddSingleton<IPdfRenderService, WinRtPdfRenderService>();
-                services.AddSingleton<IPageBlurService, PageBlurService>();
+                services.AddSingleton<IPageMosaicService, PageMosaicService>();
                 services.AddSingleton<IPdfEditService, PdfSharpEditService>();
                 services.AddSingleton<MainViewModel>();
                 services.AddTransient<MainWindow>();

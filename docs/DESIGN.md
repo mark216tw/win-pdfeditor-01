@@ -1,6 +1,6 @@
 # 系統設計文件（DESIGN）
 
-本文件說明「簡單PDF編輯器（SimplePdfEditor）」的產品設計、互動流程、資料模型、關鍵演算法與設計取捨。版本對應：v1.6.0。
+本文件說明「簡單PDF編輯器（SimplePdfEditor）」的產品設計、互動流程、資料模型、關鍵演算法與設計取捨。版本對應：v1.7.0。
 
 ## 1. 設計目標與原則
 
@@ -8,7 +8,7 @@
 2. **離線與隱私優先**：所有 PDF 與圖片皆在本機處理，不連線、不上傳、無遙測。
 3. **非破壞性編輯**：開啟與瀏覽時不修改原始 PDF；所有頁面與標註操作先保留於記憶體模型並支援 Undo/Redo，儲存時才寫入新 PDF。
 4. **輕量且零原生渲染依賴（Phase 1）**：使用 Windows 內建 `Windows.Data.Pdf` 渲染，PDF 編輯採 MIT 授權的 PDFsharp。
-5. **一致的標註操作**：文字、螢光筆、白色遮罩、矩形、橢圓、圖片與高斯模糊皆可一致地選取、移動、縮放與再編輯；樣式列只顯示當下相關選項。
+5. **一致的標註操作**：文字、螢光筆、白色遮罩、矩形、橢圓、圖片與馬賽克皆可一致地選取、移動、縮放與再編輯；樣式列只顯示當下相關選項。
 6. **可維護與可替換**：核心能力以介面抽象，圖形化元件與平台 API 隔離於 `Helpers/` 與 `Services/`，便於測試與未來替換。
 
 ## 2. 主要使用流程
@@ -79,7 +79,7 @@ flowchart LR
 | --- | --- | --- |
 | 第一層工具列 | 檔案 | 開啟、儲存 |
 | 第一層工具列 | 歷史 | 復原、重做 |
-| 第一層工具列 | 瀏覽與標註 | 瀏覽、文字、螢光筆、畫筆、圖片、矩形、橢圓、高斯模糊、白色遮罩 |
+| 第一層工具列 | 瀏覽與標註 | 瀏覽、文字、螢光筆、畫筆、圖片、矩形、橢圓、馬賽克、白色遮罩 |
 | 第一層工具列 | 頁面旋轉 | 向左旋轉、向右旋轉 |
 | 第二層 `...` | 頁面管理 | 插入空白頁、刪除頁面、頁面上移、頁面下移 |
 | 第二層 `...` | 文件處理 | 合併、匯出目前頁面、浮水印、頁碼、清除本頁註解 |
@@ -109,14 +109,14 @@ flowchart LR
 
 ### 4.1 工具模式（`EditorToolMode`）
 
-`Browse`、`Text`、`Highlight`、`Whiteout`、`Ink`、`Rectangle`、`Ellipse`、`GaussianBlur`。
+`Browse`、`Text`、`Highlight`、`Whiteout`、`Ink`、`Rectangle`、`Ellipse`、`Mosaic`。
 
 - 圖片採命令式操作，不佔用工具模式；點擊後直接開啟選檔對話框，插入完成後切回 `Browse`。
 - `MainViewModel.SelectedToolMode` 變更時，若不是 `Browse` 會清除目前標註選取；離開工具或視窗失焦時重設拖曳游標。
 
 ### 4.2 標註種類（`AnnotationKind`）
 
-`Text`、`Highlight`、`Whiteout`、`Ink`、`Rectangle`、`Ellipse`、`GaussianBlur`、`Image`、`Watermark`。
+`Text`、`Highlight`、`Whiteout`、`Ink`、`Rectangle`、`Ellipse`、`Mosaic`、`Image`、`Watermark`。
 
 ### 4.3 樣式列顯示規則
 
@@ -129,18 +129,18 @@ flowchart LR
 | Ink | Ink | ✔ | — | ✔ |
 | Rectangle / Ellipse | Rectangle / Ellipse | ✔ | — | ✔ |
 | Whiteout | Whiteout | — | — | — |
-| GaussianBlur | GaussianBlur | — | — | — |
+| Mosaic | Mosaic | — | — | — |
 | Browse | 無選取 | — | — | — |
 
-- 有任何可調樣式或已選取標註時顯示樣式列，否則整列隱藏。
+- 有任何可調樣式或編輯文字／更換圖片動作時顯示樣式列，否則整列隱藏。
 - 分隔線僅在相鄰群組皆可見時顯示。
-- 已選取標註時顯示動作群組：所有可編輯標註皆有「刪除標註」，文字多「編輯文字」，圖片多「更換圖片」。
+- 樣式列動作群組：文字顯示「編輯文字」、圖片顯示「更換圖片」；主工具列的刪除標註圖示按鈕在有選取標註時啟用，不顯示文字。
 
 ### 4.4 樣式選項
 
-- **顏色**：`ColorPalette.All` 定義 16 色（4×4 色盤），每色有資源鍵與 `#AARRGGBB` 色碼；滑鼠 hover 僅變更外框粗細與顏色，不改色塊背景。選取標註時，屬性列會載入該標註顏色；非色盤中的既有色碼仍可顯示但目前色盤無對應勾選。
+- **顏色**：`ColorPalette.All` 定義 20 色（4×5 色盤），每色有資源鍵與 `#AARRGGBB` 色碼；滑鼠 hover 僅變更外框粗細與顏色，不改色塊背景。選取標註時，屬性列會載入該標註顏色；非色盤中的既有色碼仍可顯示但目前色盤無對應勾選。
 - **字級**：10、12、14、18、24、32、48、64、72 pt；若選取的文字標註經縮放後為非標準字級，下拉清單會動態加入並排序，確保顯示值與實際值一致。
-- **線寬**：1.5、2.5、4.0、6.0 pt；載入既有標註時會選取最接近的選項。
+- **線寬**：1.5、2.5、4.0、6.0、8.0、10.0 pt；載入既有標註時會選取最接近的選項。
 - **粗體**：`BoldToggleButton` 切換，預覽與 PDF 匯出（`BoldSimulation`）皆支援。
 
 ## 5. 互動設計與狀態機
@@ -156,14 +156,14 @@ stateDiagram-v2
     AnnotationSelected --> Dragging: 左鍵按住拖曳（移動）
     AnnotationSelected --> Resizing: 拖曳四角控制點
     Dragging --> AnnotationSelected: 放開（記錄單次 Undo）
-    Resizing --> AnnotationSelected: 放開（文字重算字級 / 模糊重產生）
+    Resizing --> AnnotationSelected: 放開（文字重算字級 / 馬賽克重產生）
     AnnotationSelected --> Idle: Esc / 點擊空白
 ```
 
 - 平移：`PageViewportHost` 接收 `PointerPressed/Moved/Released/CaptureLost`，按下時以自訂握拳游標（`NativeCursorHelper`）取代箭頭，位移套用至 `ScrollViewer.ChangeView`。
 - 平移與標註拖曳不衝突：標註元素的 `PointerPressed` 會設定 `e.Handled = true`；`PageViewportHost` 僅在未被標註處理時啟動平移。
 
-### 5.2 拖曳繪製（Ink／Rectangle／Ellipse／Highlight／Whiteout／GaussianBlur）
+### 5.2 拖曳繪製（Ink／Rectangle／Ellipse／Highlight／Whiteout／Mosaic）
 
 ```mermaid
 stateDiagram-v2
@@ -174,11 +174,11 @@ stateDiagram-v2
     Drawing --> Commit: 左鍵放開
     Preview --> Commit: 左鍵放開
     Commit --> Idle: 建立模型 + Undo 紀錄 + 重繪重疊層
-    Commit --> BlurGenerating: 高斯模糊
-    BlurGenerating --> Idle: 產生 PNG 並加入/錯誤訊息
+    Commit --> MosaicGenerating: 馬賽克
+    MosaicGenerating --> Idle: 產生 PNG 並加入/錯誤訊息
 ```
 
-- 預覽：畫筆為 `Polyline` 即時加入點；矩形／橢圓為外框；螢光筆為半透明矩形；白色遮罩為白色矩形；高斯模糊為虛線半透明矩形。
+- 預覽：畫筆為 `Polyline` 即時加入點；矩形／橢圓為外框；螢光筆為半透明矩形；白色遮罩為白色矩形；馬賽克為虛線半透明矩形。
 - 完成條件：畫筆至少 2 點；形狀寬與高皆至少 8 DIP（否則丟棄）。
 - 新增標註時以正規化座標存入模型並記錄 Undo；顏色／線寬取自 `MainViewModel` 的目前選項（白色遮罩固定白色，螢光筆線寬固定 1.5）。
 
@@ -191,15 +191,15 @@ stateDiagram-v2
 
 ### 5.4 選取、移動、縮放與再編輯
 
-- 可編輯種類：`Text`、`Highlight`、`Whiteout`、`Rectangle`、`Ellipse`、`GaussianBlur`、`Image`；`Ink` 與 `Watermark` 不可選取再編輯。
+- 可編輯種類：`Text`、`Highlight`、`Whiteout`、`Rectangle`、`Ellipse`、`Mosaic`、`Image`；`Ink` 與 `Watermark` 不可選取再編輯。
 - 移動門檻 3 DIP，避免點擊誤判為拖曳；移動範圍夾限於頁面內。
 - 四角控制點（9×9 DIP，`ResizeHandleSize`）對應 `ResizeTopLeft/TopRight/BottomLeft/BottomRight`；最小尺寸 18×16 DIP；拖曳時同步更新虛線外框與四個控制點。
 - 拖曳期間即時更新元素位置／尺寸；文字同步以 `CalculateFontSizeToFitBounds` 重算顯示字級並更新 `LineHeight`。
 - 放開後：
   - 文字：將新範圍與新字級寫入模型（單次 Undo）。
-  - 高斯模糊：以最終範圍重新呼叫 `IPageBlurService.CreateBlurPatchAsync`，清除該標註快取影像，將位置／尺寸與新 `ImageBytes` 合併為單次 Undo 更新。
+  - 馬賽克：以最終範圍重新呼叫 `IPageMosaicService.CreateMosaicPatchAsync`，清除該標註快取影像，將位置／尺寸與新 `ImageBytes` 合併為單次 Undo 更新。
   - 其他標註：寫入新範圍（單次 Undo）。
-- 若拖曳完成且已有選取框（`_editDragHadAdorner`），且非模糊標註，不重建整個重疊層以避免閃爍；僅更新模型與選取框。
+- 若拖曳完成且已有選取框（`_editDragHadAdorner`），且非馬賽克標註，不重建整個重疊層以避免閃爍；僅更新模型與選取框。
 - 右鍵選單：文字 → 編輯文字／刪除；圖片 → 更換圖片／刪除；其他可編輯標註 → 刪除。
 - 鍵盤：`Delete` 刪除選取標註；`Esc` 取消選取。
 - 雙擊：文字開啟編輯文字；圖片開啟更換圖片。
@@ -213,12 +213,12 @@ stateDiagram-v2
 5. 以 `AnnotationLayoutHelper.CalculateCenteredImageBounds` 計算等比例置中範圍（預設寬度 30%、最大高度 55%）。
 6. 建立 `Image` 標註加入目前頁面、切換工具為 `Browse`、自動選取並重繪重疊層。
 
-### 5.6 高斯模糊流程
+### 5.6 馬賽克流程
 
-1. 拖曳選取範圍放開後建立暫存 `GaussianBlur` 標註。
-2. 空白頁：不建立標註，顯示資訊訊息 `InfoBlurBlankPage`，重繪重疊層。
-3. 非空白頁：期間 `_isBlurGenerating = true` 阻止其他畫布指標操作 → 呼叫 `CreateBlurPatchAsync`。
-4. 成功且文件／頁面仍為同一個：寫入 `ImageBytes` 並加入頁面標註；失敗顯示 `ErrorBlurFailed` 或 `ErrorBlurInvalidRegion`。
+1. 拖曳選取範圍放開後建立暫存 `Mosaic` 標註。
+2. 空白頁：不建立標註，顯示資訊訊息 `InfoMosaicBlankPage`，重繪重疊層。
+3. 非空白頁：期間 `_isMosaicGenerating = true` 阻止其他畫布指標操作 → 呼叫 `CreateMosaicPatchAsync`。
+4. 成功且文件／頁面仍為同一個：寫入 `ImageBytes` 並加入頁面標註；失敗顯示 `ErrorMosaicFailed` 或 `ErrorMosaicInvalidRegion`。
 5. 重新繪製該頁重疊層；之後可如其他標註般選取、移動、縮放與刪除。
 
 ### 5.7 縮放錨點（`Ctrl` + 滾輪）
@@ -271,7 +271,7 @@ stateDiagram-v2
 | `StrokeThickness` | `double` | 2.5 | 線寬（pt）。 |
 | `Opacity` | `double` | 1.0 | 不透明度（0～1）。 |
 | `StrokePoints` | `List<NormalizedPoint>` | 空集合 | 畫筆路徑點（正規化座標）。 |
-| `ImageBytes` | `byte[]?` | null | 圖片／簽名或高斯模糊 PNG 位元組。 |
+| `ImageBytes` | `byte[]?` | null | 圖片／簽名或馬賽克 PNG 位元組。 |
 | `Clone()` | 方法 | — | 深層複製（`StrokePoints` 與 `ImageBytes` 皆複製陣列）。 |
 
 ### 6.3 `DocumentSnapshot`
@@ -298,7 +298,7 @@ stateDiagram-v2
 ## 7. 座標系統與頁面旋轉
 
 - **視覺頁面座標**：標註的 `NormalizedX/Y/Width/Height` 皆相對於目前套用旋轉後的視覺頁面（0～1）。UI 顯示與命中測試直接乘上 `DisplayWidth/DisplayHeight`。
-- **原始頁面座標**：PDF 匯出時，PDFsharp 頁面本身已套用 `Rotate`，但模糊影像需依原始頁面座標定位，因此 `BlurRegionHelper` 提供換算：
+- **原始頁面座標**：PDF 匯出時，PDFsharp 頁面本身已套用 `Rotate`，但馬賽克影像需依原始頁面座標定位，因此 `MosaicRegionHelper` 提供換算：
 
 | 旋轉（順時針） | 視覺 → 原始來源 (`ToSourceRect`) | 原始 → 視覺 (`ToVisualRect`) |
 | --- | --- | --- |
@@ -308,8 +308,8 @@ stateDiagram-v2
 | 270° | `(1 - y - h, x, h, w)` | `(y, 1 - x - w, h, w)` |
 
 - 換算結果會夾限於 `[0,1]` 且寬高不超出剩餘範圍。
-- 其他標註（文字、形狀、畫筆、圖片、浮水印）在 PDF 匯出時直接以視覺座標乘上 PDFsharp 頁面的寬高比例繪製；僅高斯模糊影像因需對應原始頁面渲染內容，額外進行視覺↔來源座標換算與旋轉補償。
-- 模糊 PNG 在產生時已依頁面旋轉角度順時針旋轉為視覺方向；匯出時再依旋轉角度反向旋轉補償定位。
+- 其他標註（文字、形狀、畫筆、圖片、浮水印）在 PDF 匯出時直接以視覺座標乘上 PDFsharp 頁面的寬高比例繪製；僅馬賽克影像因需對應原始頁面渲染內容，額外進行視覺↔來源座標換算與旋轉補償。
+- 馬賽克 PNG 在產生時已依頁面旋轉角度順時針旋轉為視覺方向；匯出時再依旋轉角度反向旋轉補償定位。
 
 ## 8. 渲染管線設計
 
@@ -351,7 +351,7 @@ stateDiagram-v2
 | `Whiteout` | `Border`，白色填色 + 細邊框。 |
 | `Rectangle` | `Rectangle`，透明填色 + 色框，線寬依縮放調整（最小 1）。 |
 | `Ellipse` | `Ellipse`，透明填色 + 色框。 |
-| `GaussianBlur` | `Image`，顯示快取或解碼後的 `ImageBytes`。 |
+| `Mosaic` | `Image`，顯示快取或解碼後的 `ImageBytes`。 |
 | `Ink` | `Polyline`，圓端點與圓接合。 |
 | `Image` | `Border` + `Image`（`Stretch=Uniform`）。 |
 | `Watermark` | `TextBlock`，旋轉 -35°，半透明，置中。 |
@@ -385,23 +385,20 @@ stateDiagram-v2
 3. 以 `(1 - width) / 2`、`(1 - height) / 2` 置中。
 4. 圖片尺寸或頁面尺寸無效時退回置中預設尺寸（寬 0.26、高 0.16）。
 
-### 9.3 高斯模糊
+### 9.3 馬賽克
 
-`GaussianBlurHelper.BlurBgra(pixels, width, height, sigma)`：
+`MosaicHelper.PixelateBgra(pixels, width, height, blockSize)`：
 
-- 輸入為 BGRA 4 通道位元組陣列；若 `sigma <= 0.01` 直接複製。
-- 半徑 `ceil(3σ)`；核心權重 `exp(-i² / (2σ²))` 並正規化。
-- **可分離卷積**：先水平（每個像素對同一列左右取樣）存入中間緩衝，再垂直（同一行上下取樣）輸出；取樣座標以 `Math.Clamp` 夾限於邊界。
-- 水平以 `Parallel.For(0, height, ...)` 平行化列、垂直以 `Parallel.For(0, width, ...)` 平行化行。
+- 輸入為 BGRA 4 通道位元組陣列；若 `blockSize <= 1` 直接複製。
+- 將影像切為 `blockSize × blockSize` 方格（邊緣不完整方格保留實際範圍），計算每格 B／G／R／A 平均色後填滿整格。
 - `RotateClockwiseBgra(pixels, width, height, degrees)`：支援 90（維度交換）、180、270 度順時針旋轉，回傳新尺寸。
 
-`PageBlurService.CreateBlurPatchAsync` 參數與設計：
+`PageMosaicService.CreateMosaicPatchAsync` 參數與設計：
 
 - 渲染寬度：`clamp(1000 / max(0.02, 選取區域長邊比例), 600, 3600)`。
-- `sigmaPixels = clamp(6.0 * (pixelWidth / BaseWidthPoints), 4, 120)`（約等於 6 PDF pt）。
-- Padding：`ceil(sigmaPixels * 3) + 1` 像素，降低邊緣接縫；模糊後裁回目標區域。
+- `blockPixels = clamp(round(8.0 * (pixelWidth / BaseWidthPoints)), 2, 256)`（約等於 8 PDF pt 方格）。
 - 解碼使用 WinRT `BitmapDecoder`（Bgra8、Premultiplied），編碼使用 `BitmapEncoder.PngEncoderId`（96 DPI）。
-- 旋轉頁面：先依原始頁面座標裁切，模糊後依頁面旋轉角度順時針旋轉輸出 PNG，預覽與匯出共用同一份影像。
+- 旋轉頁面：先依原始頁面座標裁切，馬賽克後依頁面旋轉角度順時針旋轉輸出 PNG，預覽與匯出共用同一份影像。
 
 ### 9.4 色碼解析
 
@@ -411,7 +408,7 @@ stateDiagram-v2
 
 - 每個修改操作在變更前呼叫 `RecordHistory()`，將目前完整文件狀態深層複製為 `DocumentSnapshot` 推入 undo 堆疊，並清空 redo 堆疊。
 - 最大深度 50；超過時丟棄最舊快照。
-- 拖曳移動／縮放僅在放開且實際移動（超過門檻）時記錄一次；模糊移動／縮放將新位置、尺寸與重新產生的影像合併成單次 `UpdateAnnotationOnPage`。
+- 拖曳移動／縮放僅在放開且實際移動（超過門檻）時記錄一次；馬賽克移動／縮放將新位置、尺寸與重新產生的影像合併成單次 `UpdateAnnotationOnPage`。
 - `Undo()`／`Redo()` 重建 `Pages` 集合與縮圖檢視模型，保留檔案路徑與縮放比例，並將 `IsDirty = true`。
 - `MarkSaved` 於存檔成功重新載入後清空歷史與 `IsDirty`。
 
@@ -451,7 +448,7 @@ stateDiagram-v2
 
 - 服務與 UI 事件處理以 `try/catch` 捕捉例外並透過 `ILogger<T>` 記錄；日誌僅在 `DEBUG` 加入 `Debug` 提供者，正式版不輸出主控台。
 - 使用者可見錯誤透過 `MainViewModel.ShowError` 顯示於 `InfoBar`（`Severity = Error`），成功訊息以 `InfoBarSeverity.Success` 顯示。
-- 可預期的無效操作（例如無法刪除最後一頁、無效圖片、空白頁模糊）以友善訊息提示，不拋出未處理例外。
+- 可預期的無效操作（例如無法刪除最後一頁、無效圖片、空白頁馬賽克）以友善訊息提示，不拋出未處理例外。
 - 資源字串讀取失敗退回 key 本身，設定檔讀寫失敗退回預設值或記錄錯誤，避免應用程式因非致命錯誤中止。
 
 ## 13. 測試設計
@@ -460,10 +457,10 @@ stateDiagram-v2
 | --- | --- |
 | 版面計算 | 字級縮放比例與 8／72 邊界、長文字換行後字級縮小、粗體高度、圖片等比例置中與無效尺寸退回。 |
 | 文件工作流程 | 旋轉累加與正規化、插入空白頁、刪除頁面、頁面排序、Undo/Redo、標註新增／更新／刪除後歷史狀態。 |
-| PDF 輸出 | 儲存、合併、匯出單頁可重新開啟且頁數正確；Phase 2 標註（畫筆、矩形、橢圓、圖片、浮水印、頁碼）寫入有效 PDF；模糊標註寫入有效 PDF。 |
+| PDF 輸出 | 儲存、合併、匯出單頁可重新開啟且頁數正確；Phase 2 標註（畫筆、矩形、橢圓、圖片、浮水印、頁碼）寫入有效 PDF；馬賽克標註寫入有效 PDF。 |
 | 設定 | 儲存與載入保留視窗狀態、主題與側邊欄設定。 |
-| 主題／樣式 | 16 色唯一且格式有效、各工具與標註種類的樣式列旗標矩陣、選取標註覆寫目前工具模式。 |
-| 模糊與座標 | 0／90／180／270 度視覺↔來源座標往返、90 度軸交換、均勻影像不變、脈衝對稱擴散、像素旋轉維度與內容、模糊標註深層複製保留位元組。 |
+| 主題／樣式 | 20 色唯一且格式有效、各工具與標註種類的樣式列旗標矩陣、選取標註覆寫目前工具模式、符合寬度縮放比例限制。 |
+| 馬賽克與座標 | 0／90／180／270 度視覺↔來源座標往返、90 度軸交換、均勻影像不變、方格平均色與邊界方格、像素旋轉維度與內容、馬賽克標註深層複製保留位元組。 |
 | 色碼 | 8 碼 ARGB、6 碼 RGB、無效輸入退回預設。 |
 
 執行方式與測試專案設定見 [ARCHITECTURE.md](ARCHITECTURE.md)。
@@ -474,9 +471,9 @@ stateDiagram-v2
 | --- | --- |
 | 渲染引擎 | Phase 1 採 `Windows.Data.Pdf`，零原生依賴且 Windows 11 內建；代價是無原生文字選取／搜尋，且無法直接操作 PDF 文字串流。已以 `IPdfRenderService` 保留替換 PDFium 的擴充點。 |
 | 標註儲存 | 採非破壞性記憶體模型 + 儲存時扁平化寫入頁面內容。可保留原始 PDF 不動直到使用者儲存，但重新開啟後標註不再可個別編輯。 |
-| 高斯模糊 | 直接修改 PDF 內容串流不可行，改以渲染頁面 → 裁切 → 模糊 → PNG 覆蓋。代價是模糊區塊為點陣影像，且取自原始 PDF 頁面內容；同工作階段中先畫在模糊範圍下的其他標註會被覆蓋，之後在該範圍新增的標註則顯示於模糊層之上。強度固定 6 pt。 |
+| 馬賽克 | 直接修改 PDF 內容串流不可行，改以渲染頁面 → 裁切 → 馬賽克 → PNG 覆蓋。代價是馬賽克區塊為點陣影像，且取自原始 PDF 頁面內容；同工作階段中先畫在馬賽克範圍下的其他標註會被覆蓋，之後在該範圍新增的標註則顯示於馬賽克層之上。方格大小固定約 8 PDF pt。 |
 | 文字排版 | 使用估算字元寬度與二分搜尋求貼合字級，不依賴實際字型度量；效能佳且可測試，但實際字型寬度可能略有差異。 |
-| 座標模型 | 全部標註使用正規化座標，與縮放及頁面點尺寸解耦；旋轉頁面的模糊影像需額外座標換算與反向旋轉補償。 |
+| 座標模型 | 全部標註使用正規化座標，與縮放及頁面點尺寸解耦；旋轉頁面的馬賽克影像需額外座標換算與反向旋轉補償。 |
 | 主題套用 | 使用根元素動態資源 + 切換 `RequestedTheme` 觸發 `ThemeResource` 更新；避免為每款主題建立大量資源字典，但每次切換會重設視覺樹主題。 |
 | 檔案關聯 | 不改受保護的 `UserChoice`，改以 HKCU 註冊與引導系統設定；使用者需在 Windows 設定中手動確認預設程式。 |
 | 縮圖 | 先渲染可視頁再非同步渲染縮圖，避免開啟時畫面空白；縮圖在背景完成前可能短暫空白。 |
@@ -485,7 +482,7 @@ stateDiagram-v2
 
 ## 15. 未來擴充方向
 
-- 高斯模糊強度可調（例如 3／6／12 pt）。
+- 馬賽克方格大小可調（例如 4／8／16 pt）。
 - 支援畫筆與浮水印的選取再編輯。
 - PDF 原生文字選取、搜尋與複製（替換渲染引擎或加入文字層）。
 - 單一實例與多視窗分頁整合。

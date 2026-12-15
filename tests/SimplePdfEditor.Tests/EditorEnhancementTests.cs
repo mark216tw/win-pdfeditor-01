@@ -9,10 +9,10 @@ namespace Com.Mark.SimplePdfEditor.Tests;
 public sealed class EditorEnhancementTests
 {
     [Fact]
-    public void ColorPalette_ContainsSixteenUniqueValidColors()
+    public void ColorPalette_ContainsTwentyUniqueValidColors()
     {
-        Assert.Equal(16, ColorPalette.All.Count);
-        Assert.Equal(16, ColorPalette.All.Select(c => c.Hex).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Equal(20, ColorPalette.All.Count);
+        Assert.Equal(20, ColorPalette.All.Select(c => c.Hex).Distinct(StringComparer.OrdinalIgnoreCase).Count());
         Assert.All(ColorPalette.All, c =>
         {
             var (a, _, _, _) = ColorHexHelper.ParseArgb(c.Hex);
@@ -29,7 +29,7 @@ public sealed class EditorEnhancementTests
     [InlineData(EditorToolMode.Rectangle, AnnotationStyleFeatures.Color | AnnotationStyleFeatures.Stroke)]
     [InlineData(EditorToolMode.Ellipse, AnnotationStyleFeatures.Color | AnnotationStyleFeatures.Stroke)]
     [InlineData(EditorToolMode.Whiteout, AnnotationStyleFeatures.None)]
-    [InlineData(EditorToolMode.GaussianBlur, AnnotationStyleFeatures.None)]
+    [InlineData(EditorToolMode.Mosaic, AnnotationStyleFeatures.None)]
     [InlineData(EditorToolMode.Browse, AnnotationStyleFeatures.None)]
     public void StyleResolver_ToolFeatures_MatchRelevantControls(EditorToolMode mode, AnnotationStyleFeatures expected)
     {
@@ -51,7 +51,7 @@ public sealed class EditorEnhancementTests
             AnnotationStyleResolver.Resolve(EditorToolMode.Browse, AnnotationKind.Rectangle));
         Assert.Equal(
             AnnotationStyleFeatures.None,
-            AnnotationStyleResolver.Resolve(EditorToolMode.Browse, AnnotationKind.GaussianBlur));
+            AnnotationStyleResolver.Resolve(EditorToolMode.Browse, AnnotationKind.Mosaic));
     }
 
     [Theory]
@@ -59,15 +59,15 @@ public sealed class EditorEnhancementTests
     [InlineData(90)]
     [InlineData(180)]
     [InlineData(270)]
-    public void BlurRegion_MapsVisualAndSourceRectsRoundTrip(int rotation)
+    public void MosaicRegion_MapsVisualAndSourceRectsRoundTrip(int rotation)
     {
         const double x = 0.1;
         const double y = 0.2;
         const double width = 0.3;
         const double height = 0.25;
 
-        var source = BlurRegionHelper.ToSourceRect(x, y, width, height, rotation);
-        var visual = BlurRegionHelper.ToVisualRect(source.X, source.Y, source.Width, source.Height, rotation);
+        var source = MosaicRegionHelper.ToSourceRect(x, y, width, height, rotation);
+        var visual = MosaicRegionHelper.ToVisualRect(source.X, source.Y, source.Width, source.Height, rotation);
 
         Assert.InRange(Math.Abs(visual.X - x), 0, 1e-9);
         Assert.InRange(Math.Abs(visual.Y - y), 0, 1e-9);
@@ -76,9 +76,9 @@ public sealed class EditorEnhancementTests
     }
 
     [Fact]
-    public void BlurRegion_NinetyDegreesSwapsAxes()
+    public void MosaicRegion_NinetyDegreesSwapsAxes()
     {
-        var source = BlurRegionHelper.ToSourceRect(0.1, 0.2, 0.3, 0.4, 90);
+        var source = MosaicRegionHelper.ToSourceRect(0.1, 0.2, 0.3, 0.4, 90);
 
         Assert.Equal(0.2, source.X, 9);
         Assert.Equal(0.6, source.Y, 9);
@@ -87,7 +87,7 @@ public sealed class EditorEnhancementTests
     }
 
     [Fact]
-    public void GaussianBlur_UniformImageStaysUniform()
+    public void Mosaic_UniformImageStaysUniform()
     {
         const int width = 7;
         const int height = 5;
@@ -100,19 +100,19 @@ public sealed class EditorEnhancementTests
             pixels[i + 3] = 255;
         }
 
-        var blurred = GaussianBlurHelper.BlurBgra(pixels, width, height, 2.0);
+        var mosaic = MosaicHelper.PixelateBgra(pixels, width, height, 3);
 
-        for (var i = 0; i < blurred.Length; i += 4)
+        for (var i = 0; i < mosaic.Length; i += 4)
         {
-            Assert.Equal(40, blurred[i]);
-            Assert.Equal(120, blurred[i + 1]);
-            Assert.Equal(200, blurred[i + 2]);
-            Assert.Equal(255, blurred[i + 3]);
+            Assert.Equal(40, mosaic[i]);
+            Assert.Equal(120, mosaic[i + 1]);
+            Assert.Equal(200, mosaic[i + 2]);
+            Assert.Equal(255, mosaic[i + 3]);
         }
     }
 
     [Fact]
-    public void GaussianBlur_RotateClockwiseBgra_RotatesAndSwapsDimensions()
+    public void Mosaic_RotateClockwiseBgra_RotatesAndSwapsDimensions()
     {
         var pixels = new byte[4 * 2 * 4];
         for (var y = 0; y < 2; y++)
@@ -125,7 +125,7 @@ public sealed class EditorEnhancementTests
             }
         }
 
-        var (rotated, width, height) = GaussianBlurHelper.RotateClockwiseBgra(pixels, 4, 2, 90);
+        var (rotated, width, height) = MosaicHelper.RotateClockwiseBgra(pixels, 4, 2, 90);
 
         Assert.Equal(2, width);
         Assert.Equal(4, height);
@@ -137,42 +137,49 @@ public sealed class EditorEnhancementTests
     }
 
     [Fact]
-    public void GaussianBlur_ImpulseSpreadsSymmetrically()
+    public void Mosaic_PixelatesBlocksWithAverageColor()
     {
-        const int size = 9;
+        const int size = 6;
+        const int blockSize = 2;
         var pixels = new byte[size * size * 4];
         for (var i = 0; i < pixels.Length; i += 4)
         {
             pixels[i + 3] = 255;
         }
 
-        var center = ((size / 2) * size + (size / 2)) * 4;
-        pixels[center] = 255;
-        pixels[center + 1] = 255;
-        pixels[center + 2] = 255;
+        pixels[0] = 0;
+        pixels[4] = 200;
+        pixels[size * 4] = 0;
+        pixels[(size + 1) * 4] = 200;
 
-        var blurred = GaussianBlurHelper.BlurBgra(pixels, size, size, 1.5);
-        var left = ((size / 2) * size + (size / 2) - 1) * 4;
-        var right = ((size / 2) * size + (size / 2) + 1) * 4;
-        var up = (((size / 2) - 1) * size + (size / 2)) * 4;
-        var down = (((size / 2) + 1) * size + (size / 2)) * 4;
+        var mosaic = MosaicHelper.PixelateBgra(pixels, size, size, blockSize);
 
-        Assert.True(blurred[left] > 0);
-        Assert.Equal(blurred[left], blurred[right]);
-        Assert.Equal(blurred[left], blurred[up]);
-        Assert.Equal(blurred[left], blurred[down]);
-        Assert.True(blurred[center] > blurred[left]);
-        Assert.Equal(255, blurred[center + 3]);
+        Assert.Equal(100, mosaic[0]);
+        Assert.Equal(100, mosaic[4]);
+        Assert.Equal(100, mosaic[size * 4]);
+        Assert.Equal(100, mosaic[(size + 1) * 4]);
+        Assert.Equal(0, mosaic[(2 * size + 2) * 4]);
+        Assert.Equal(255, mosaic[3]);
     }
 
     [Fact]
-    public void DocumentTab_BlurAnnotation_CloneAndUndoRedoPreserveImageBytes()
+    public void ZoomFit_CalculatesFitWidthZoomWithinLimits()
+    {
+        Assert.Equal(1.0, ZoomFitHelper.CalculateFitWidthZoom(1024, 1000, 0.25, 4.0));
+        Assert.Equal(0.5, ZoomFitHelper.CalculateFitWidthZoom(524, 1000, 0.25, 4.0));
+        Assert.Equal(0.25, ZoomFitHelper.CalculateFitWidthZoom(100, 1000, 0.25, 4.0));
+        Assert.Equal(4.0, ZoomFitHelper.CalculateFitWidthZoom(10000, 1000, 0.25, 4.0));
+        Assert.Equal(1.0, ZoomFitHelper.CalculateFitWidthZoom(0, 1000, 0.25, 4.0));
+    }
+
+    [Fact]
+    public void DocumentTab_MosaicAnnotation_CloneAndUndoRedoPreserveImageBytes()
     {
         var vm = new DocumentTabViewModel("sample.pdf", [new PdfPageModel()], 1.0);
         var patch = new byte[] { 1, 2, 3, 4, 5 };
         var annotation = new PageAnnotation
         {
-            Kind = AnnotationKind.GaussianBlur,
+            Kind = AnnotationKind.Mosaic,
             NormalizedX = 0.1,
             NormalizedY = 0.2,
             NormalizedWidth = 0.3,
@@ -190,12 +197,12 @@ public sealed class EditorEnhancementTests
 
         Assert.True(vm.Redo());
         var restored = Assert.Single(vm.SelectedPage!.Model.Annotations);
-        Assert.Equal(AnnotationKind.GaussianBlur, restored.Kind);
+        Assert.Equal(AnnotationKind.Mosaic, restored.Kind);
         Assert.Equal(patch, restored.ImageBytes);
     }
 
     [Fact]
-    public async Task PdfSharpEditService_SaveWithBlurAnnotation_ProducesValidPdf()
+    public async Task PdfSharpEditService_SaveWithMosaicAnnotation_ProducesValidPdf()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), "SimplePdfEditorTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDir);
@@ -209,7 +216,7 @@ public sealed class EditorEnhancementTests
             var page = new PdfPageModel();
             page.Annotations.Add(new PageAnnotation
             {
-                Kind = AnnotationKind.GaussianBlur,
+                Kind = AnnotationKind.Mosaic,
                 NormalizedX = 0.2,
                 NormalizedY = 0.3,
                 NormalizedWidth = 0.25,
@@ -219,7 +226,7 @@ public sealed class EditorEnhancementTests
             var rotatedPage = new PdfPageModel { RotationDegrees = 90 };
             rotatedPage.Annotations.Add(new PageAnnotation
             {
-                Kind = AnnotationKind.GaussianBlur,
+                Kind = AnnotationKind.Mosaic,
                 NormalizedX = 0.2,
                 NormalizedY = 0.3,
                 NormalizedWidth = 0.25,

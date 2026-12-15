@@ -1,12 +1,12 @@
 # 系統架構與技術文件（ARCHITECTURE）
 
-本文件說明「簡單PDF編輯器（SimplePdfEditor）」的技術架構、分層職責、核心服務、資料流、執行緒模型、建置設定與測試策略。版本對應：v1.6.0。
+本文件說明「簡單PDF編輯器（SimplePdfEditor）」的技術架構、分層職責、核心服務、資料流、執行緒模型、建置設定與測試策略。版本對應：v1.7.0。
 
 ## 1. 系統定位與設計原則
 
 - **平台**：Windows 11（Build 22000 以上）、x64，WinUI 3 未封裝桌面模式。
 - **離線優先**：所有 PDF 解析、渲染、編輯與匯出皆於本機完成，無網路功能與遙測。
-- **服務抽象**：渲染（`IPdfRenderService`）、編輯（`IPdfEditService`）、模糊（`IPageBlurService`）、設定（`ISettingsService`）、檔案關聯（`IFileAssociationService`）與資源（`IResourceService`）皆以介面隔離，便於測試與未來替換實作。
+- **服務抽象**：渲染（`IPdfRenderService`）、編輯（`IPdfEditService`）、馬賽克（`IPageMosaicService`）、設定（`ISettingsService`）、檔案關聯（`IFileAssociationService`）與資源（`IResourceService`）皆以介面隔離，便於測試與未來替換實作。
 - **零原生渲染依賴（Phase 1）**：使用 Windows 11 內建 `Windows.Data.Pdf` 渲染頁面；PDF 結構操作與寫入使用 MIT 授權的 PDFsharp 6.2.4。
 - **非破壞性編輯模型**：開啟文件時僅建立頁面模型與標註模型；儲存時才重建 PDF 並將標註繪製寫入頁面內容。
 - **集中式套件管理**：套件版本統一宣告於 `Directory.Packages.props`，共用編譯設定集中於 `Directory.Build.props`。
@@ -33,7 +33,7 @@ flowchart LR
     UI --> VM[MainViewModel / DocumentTabViewModel]
     VM --> Render[IPdfRenderService<br/>WinRtPdfRenderService]
     VM --> Edit[IPdfEditService<br/>PdfSharpEditService]
-    UI --> Blur[IPageBlurService<br/>PageBlurService]
+    UI --> Blur[IPageMosaicService<br/>PageMosaicService]
     VM --> Settings[ISettingsService<br/>SettingsService]
     VM --> Assoc[IFileAssociationService<br/>WindowsFileAssociationService]
     VM --> Res[IResourceService<br/>ResourceService]
@@ -65,7 +65,7 @@ flowchart TB
     subgraph Domain[服務層 Services]
         R[IPdfRenderService]
         E[IPdfEditService]
-        B[IPageBlurService]
+        B[IPageMosaicService]
         S[ISettingsService]
         A[IFileAssociationService]
         L[IResourceService]
@@ -106,8 +106,8 @@ flowchart TB
 | --- | --- | --- |
 | 表現層 | `Views/`、`Styles/`、`Strings/`、`Assets/` | XAML 版面、控制項事件、頁面容器與重疊層視覺、主題資源、語系字串、圖示與游標。 |
 | 應用層 | `ViewModels/`、`Models/` | 應用狀態（分頁、工具、樣式選項、提示訊息）、文件分頁狀態（頁面集合、Undo/Redo、未儲存標記）、可序列化模型。 |
-| 服務層 | `Services/` | PDF 渲染與編輯、高斯模糊、設定存取、檔案關聯、資源查詢、字型解析、復原堆疊。 |
-| 輔助層 | `Helpers/` | 標註版面計算、樣式規則、色盤與色碼、主題、視窗狀態、模糊演算法、座標換算、原生對話框與游標。 |
+| 服務層 | `Services/` | PDF 渲染與編輯、馬賽克、設定存取、檔案關聯、資源查詢、字型解析、復原堆疊。 |
+| 輔助層 | `Helpers/` | 標註版面計算、樣式規則、色盤與色碼、主題、視窗狀態、馬賽克演算法、座標換算、原生對話框與游標。 |
 | 啟動層 | `App.xaml(.cs)`、`appsettings.json` | 建立 Host、設定 DI、讀取設定、處理命令列參數與開啟主視窗。 |
 
 ### 4.1 專案目錄與主要檔案
@@ -119,8 +119,8 @@ src/SimplePdfEditor/
   app.manifest                    # PerMonitorV2 DPI 感知
   appsettings.json                # AppOptions 預設值
   Models/
-    AnnotationKind.cs             # Text/Highlight/Whiteout/Ink/Rectangle/Ellipse/GaussianBlur/Image/Watermark
-    EditorToolMode.cs             # Browse/Text/Highlight/Whiteout/Ink/Rectangle/Ellipse/GaussianBlur
+    AnnotationKind.cs             # Text/Highlight/Whiteout/Ink/Rectangle/Ellipse/Mosaic/Image/Watermark
+    EditorToolMode.cs             # Browse/Text/Highlight/Whiteout/Ink/Rectangle/Ellipse/Mosaic
     PageAnnotation.cs             # 標註模型（正規化座標與樣式）
     PdfPageModel.cs               # 頁面模型（來源、旋轉、尺寸、標註）
     DocumentSnapshot.cs           # Undo/Redo 快照
@@ -137,7 +137,7 @@ src/SimplePdfEditor/
   Services/
     IPdfRenderService.cs / WinRtPdfRenderService.cs
     IPdfEditService.cs / PdfSharpEditService.cs
-    IPageBlurService.cs / PageBlurService.cs
+    IPageMosaicService.cs / PageMosaicService.cs
     ISettingsService.cs / SettingsService.cs
     IFileAssociationService.cs / WindowsFileAssociationService.cs
     IResourceService.cs / ResourceService.cs
@@ -147,7 +147,7 @@ src/SimplePdfEditor/
     AnnotationLayoutHelper.cs     # 字級貼合、圖片置中、文字換行估算
     AnnotationStyleFeatures.cs / AnnotationStyleResolver.cs
     ColorPalette.cs / PaletteColor.cs / ColorHexHelper.cs
-    BlurRegionHelper.cs / GaussianBlurHelper.cs
+    MosaicRegionHelper.cs / MosaicHelper.cs
     BitmapHelper.cs
     ThemeManager.cs
     WindowStateHelper.cs
@@ -210,12 +210,12 @@ sequenceDiagram
 | `ISettingsService` | `SettingsService` | Singleton |
 | `IFileAssociationService` | `WindowsFileAssociationService` | Singleton |
 | `IPdfRenderService` | `WinRtPdfRenderService` | Singleton |
-| `IPageBlurService` | `PageBlurService` | Singleton |
+| `IPageMosaicService` | `PageMosaicService` | Singleton |
 | `IPdfEditService` | `PdfSharpEditService` | Singleton |
 | `MainViewModel` | `MainViewModel` | Singleton |
 | `MainWindow` | `MainWindow` | Transient |
 
-> `WinRtPdfRenderService`、`PageBlurService` 與 `PdfSharpEditService` 皆為無狀態或執行緒安全設計（快取使用鎖或並行集合），以 Singleton 共用快取。
+> `WinRtPdfRenderService`、`PageMosaicService` 與 `PdfSharpEditService` 皆為無狀態或執行緒安全設計（快取使用鎖或並行集合），以 Singleton 共用快取。
 
 ### 5.3 組態（`appsettings.json`）
 
@@ -284,7 +284,7 @@ public interface IPdfEditService
 - **匯出單頁**：直接呼叫 `SaveDocumentAsync([pageModel], outputPath)`，保留該頁旋轉與標註。
 - **字型解析**：`WindowsFontResolver`（實作 PDFsharp `IFontResolver`）依序尋找系統字型目錄的 `kaiu.ttf`、`msjh.ttf`、`NotoSansTC-VF.ttf`、`segoeui.ttf`、`arial.ttf`；粗體使用 `XStyleSimulations.BoldSimulation`。初始化以鎖保護並設定 `GlobalFontSettings.FontResolver`。
 - **座標與樣式**：標註位置與尺寸為頁面寬高的正規化比例（0～1），寫入時乘上頁面點尺寸；文字最小 8 pt、最大 72 pt；線寬夾限 0.5～24 pt；顏色以 `ColorHexHelper` 解析為 ARGB，文字、畫筆、矩形、橢圓等再乘上 `Opacity`（Whiteout 固定白色、Highlight 固定 alpha 110、Watermark 固定 alpha 72）。
-- **高斯模糊匯出**：使用 `BlurRegionHelper.ToSourceRect` 將視覺座標轉回原始頁面座標，旋轉頁面時以 `XGraphics` 的平移／反向旋轉補償繪製模糊 PNG。
+- **馬賽克匯出**：使用 `MosaicRegionHelper.ToSourceRect` 將視覺座標轉回原始頁面座標，旋轉頁面時以 `XGraphics` 的平移／反向旋轉補償繪製馬賽克 PNG。
 
 各標註種類的 PDF 寫入方式：
 
@@ -294,33 +294,32 @@ public interface IPdfEditService
 | `Highlight` | 以顏色 ARGB 組成 alpha 110 的半透明實心矩形。 |
 | `Text` | 以 `WindowsFontResolver.DefaultFontFamily` 繪製文字於 `(x, y + fontSize)`，支援粗體與 8～72 pt。 |
 | `Rectangle` / `Ellipse` | 以 `XPen` 繪製外框（無填色）。 |
-| `GaussianBlur` | 將預先產生的 PNG 模糊區塊繪製於對應矩形；頁面旋轉時反向旋轉補償。 |
+| `Mosaic` | 將預先產生的 PNG 馬賽克區塊繪製於對應矩形；頁面旋轉時反向旋轉補償。 |
 | `Ink` | 以圓端點／圓接合的 `XPen` 連接正規化筆畫點。 |
 | `Image` | 從 `ImageBytes` 建立 `XImage.FromStream` 並繪製於矩形（等比例由 UI 預先計算）。 |
 | `Watermark` | 以中心為原點旋轉 -35°，半透明（alpha 72）置中繪製文字，粗體可選。 |
 
-### 6.3 `IPageBlurService` / `PageBlurService`
+### 6.3 `IPageMosaicService` / `PageMosaicService`
 
 ```csharp
-public interface IPageBlurService
+public interface IPageMosaicService
 {
-    Task<byte[]?> CreateBlurPatchAsync(PdfPageModel page, double normalizedX, double normalizedY,
+    Task<byte[]?> CreateMosaicPatchAsync(PdfPageModel page, double normalizedX, double normalizedY,
         double normalizedWidth, double normalizedHeight, CancellationToken cancellationToken = default);
 }
 ```
 
 流程：
 
-1. 空白頁回傳 `null`；以 `BlurRegionHelper.ToSourceRect` 將目前檢視座標換算為原始頁面座標（處理 90／180／270 度旋轉）。
-2. 依選取區域比例計算頁面渲染寬度（期望模糊區塊長邊約 1000 px，渲染寬度夾限 600～3600 px）。
+1. 空白頁回傳 `null`；以 `MosaicRegionHelper.ToSourceRect` 將目前檢視座標換算為原始頁面座標（處理 90／180／270 度旋轉）。
+2. 依選取區域比例計算頁面渲染寬度（期望馬賽克區塊長邊約 1000 px，渲染寬度夾限 600～3600 px）。
 3. 呼叫 `IPdfRenderService.RenderPageAsync` 取得原始頁面 PNG。
 4. 以 WinRT `BitmapDecoder` 解碼為 BGRA8、Premultiplied 像素。
-5. 裁切目標區域，並在周圍額外取 `ceil(3σ) + 1` 像素 padding，避免模糊邊緣接縫。
-6. 計算 `σ`：`BlurSigmaPoints = 6.0` PDF pt 依渲染比例換算為像素，夾限 4～120 px。
-7. `Task.Run` 執行 `GaussianBlurHelper.BlurBgra`：可分離式（水平＋垂直）高斯卷積，核心半徑 `ceil(3σ)`，以 `Parallel.For` 平行處理列與行，邊界以夾限複製（clamp）。
-8. 裁回目標區域，依頁面旋轉角度順時針旋轉像素（`RotateClockwiseBgra`），使影像方向與視覺頁面一致。
-9. 以 WinRT `BitmapEncoder` 編碼為 PNG 回傳；UI 端存入 `PageAnnotation.ImageBytes` 並可於預覽與 PDF 匯出重複使用。
-10. 失敗時記錄日誌；UI 層顯示 `ErrorBlurFailed` 或 `ErrorBlurInvalidRegion`。
+5. 裁切目標區域，依 `pixelWidth / BaseWidthPoints` 換算方格像素大小：`MosaicBlockPoints = 8.0` PDF pt，夾限 2～256 px。
+6. `Task.Run` 執行 `MosaicHelper.PixelateBgra`：將區域切成方格並以每格平均 BGRA 顏色填滿。
+7. 依頁面旋轉角度順時針旋轉像素（`RotateClockwiseBgra`），使影像方向與視覺頁面一致。
+8. 以 WinRT `BitmapEncoder` 編碼為 PNG 回傳；UI 端存入 `PageAnnotation.ImageBytes` 並可於預覽與 PDF 匯出重複使用。
+9. 失敗時記錄日誌；UI 層顯示 `ErrorMosaicFailed` 或 `ErrorMosaicInvalidRegion`。
 
 ### 6.4 `ISettingsService` / `SettingsService`
 
@@ -368,15 +367,16 @@ public interface IPageBlurService
 | --- | --- |
 | `AnnotationLayoutHelper` | 文字字級縮放與貼合外框計算、文字換行寬度估算、所需高度計算、圖片等比例置中範圍計算。 |
 | `AnnotationStyleFeatures` / `AnnotationStyleResolver` | 依目前工具模式或選取標註種類，解析樣式列應顯示的選項（Color／Font／Bold／Stroke）。 |
-| `ColorPalette` / `PaletteColor` | 16 色色盤定義（資源鍵與 ARGB Hex）。 |
+| `ColorPalette` / `PaletteColor` | 20 色色盤定義（資源鍵與 ARGB Hex）。 |
 | `ColorHexHelper` | 解析 `#AARRGGBB`／`#RRGGBB` 色碼為 ARGB 並轉為 WinUI `Color`，無效時使用預設值。 |
-| `BlurRegionHelper` | 視覺座標與原始頁面座標在 0／90／180／270 度旋轉下的換算與夾限。 |
-| `GaussianBlurHelper` | 可分離式高斯模糊（BGRA）與像素順時針旋轉。 |
+| `MosaicRegionHelper` | 視覺座標與原始頁面座標在 0／90／180／270 度旋轉下的換算與夾限。 |
+| `MosaicHelper` | 方塊平均色馬賽克（BGRA）與像素順時針旋轉。 |
+| `ZoomFitHelper` | 依視窗寬度與頁面顯示寬度計算符合寬度的縮放比例並套用上下限。 |
 | `BitmapHelper` | 位元組轉 `BitmapImage`、讀取圖片像素尺寸。 |
 | `ThemeManager` | 五款主題色彩調色盤，獨立套用顯示模式與顏色主題至視覺根元素動態資源。 |
 | `WindowStateHelper` | 取得 `AppWindow`、設定圖示、依 `DisplayArea.WorkArea` 還原與保存視窗狀態。 |
 | `NativeFileDialogHelper` | 以 Win32 `comdlg32.dll` 的 `GetOpenFileNameW` 實作圖片選取對話框並記憶上次資料夾。 |
-| `NativeCursorHelper` | 以 `user32.dll` 載入自訂握拳游標（`Assets/Cursors/PanGrabbing.cur`）並切換／重設。 |
+| `NativeCursorHelper` | 以 `LoadCursorFromFile` 載入自訂握拳游標（`Assets/Cursors/PanGrabbing.cur`），並以 `SetWindowSubclass` 攔截 `WM_SETCURSOR` 在平移期間強制套用。 |
 
 ## 7. 狀態管理與資料流
 
@@ -398,7 +398,7 @@ flowchart LR
 - `DocumentTabViewModel.Pages` 為 `PageThumbnailViewModel` 集合，每個項目持有 `PdfPageModel`；縮圖影像由 `ThumbnailImage` 綁定。
 - **畫布結構**：每個頁面為一個 `PageViewHost`，包含 `Border` 容器、`Grid`（`PageImage` + `OverlayCanvas`）。頁面重疊層（標註、選取框、控制點）由 `RenderAnnotationOverlayAsync` 依模型重建於 `OverlayCanvas`。
 - **虛擬化**：`_pageHosts` 為所有頁面的輕量容器；只有目前可視頁與上下一個視窗高度的緩衝頁會被渲染，`ViewChanged` 與尺寸變更時重新計算。
-- **圖片快取**：`_annotationImageCache`（`Dictionary<Guid, BitmapImage>`）依標註 Id 快取已解碼圖片與模糊影像，避免拖曳重繪時重複解碼造成閃爍。
+- **圖片快取**：`_annotationImageCache`（`Dictionary<Guid, BitmapImage>`）依標註 Id 快取已解碼圖片與馬賽克影像，避免拖曳重繪時重複解碼造成閃爍。
 - **UI 啟用狀態**：`UpdateUiState()` 依目前文件與頁面狀態同步選單、工具列、分頁、縮圖與狀態列控制項；`UpdateToolToggleState()` 同步工具切換按鈕、樣式列群組可見性與提示文字。
 
 ## 8. 執行緒模型與非同步設計
@@ -406,7 +406,7 @@ flowchart LR
 - **UI 執行緒**：所有 XAML 控制項建立、變更與對話框顯示皆在 UI 執行緒；`IProgress` 未使用，狀態更新透過 `PropertyChanged` 與 `DispatcherQueue.TryEnqueue`。
 - **背景工作**：
   - `PdfSharpEditService` 的載入、儲存、合併、匯出與 `PdfSharpEditService.DrawAnnotations` 以 `Task.Run` 執行，回呼介面皆為 `async` 並傳遞 `CancellationToken`。
-  - `PageBlurService` 的高斯卷積以 `Task.Run` 執行；WinRT 解碼／編碼使用 `.AsTask(cancellationToken)`。
+  - `PageMosaicService` 的馬賽克方格運算以 `Task.Run` 執行；WinRT 解碼／編碼使用 `.AsTask(cancellationToken)`。
   - 函式庫層非同步呼叫使用 `ConfigureAwait(false)`；UI 層事件處理不使用。
 - **取消機制**：
   - `MainWindow` 以文件層級 `_pageRenderCts` 與 `_thumbnailRenderCts` 管理渲染取消；僅在重建頁面／縮放時取消舊渲染，避免 `ViewChanged`／`SizeChanged` 誤取消可視頁渲染。
@@ -421,7 +421,7 @@ flowchart LR
 - `TargetPlatformMinVersion`：`10.0.22000.0`
 - `Nullable`：`enable`、`ImplicitUsings`：`enable`、`TreatWarningsAsErrors`：`true`
 - `Platforms` / `PlatformTarget` / `RuntimeIdentifiers`：`x64` / `x64` / `win-x64`
-- `Version`：`1.6.0`、`AssemblyVersion` / `FileVersion`：`1.6.0.0`
+- `Version`：`1.7.0`、`AssemblyVersion` / `FileVersion`：`1.7.0.0`
 - `Company`：`Mark`、`Product`：`簡單PDF編輯器`、`Copyright`：`Copyright © 2026 Mark`
 
 ### 9.2 應用程式專案設定（`SimplePdfEditor.csproj`）
@@ -450,7 +450,7 @@ dotnet publish src/SimplePdfEditor/SimplePdfEditor.csproj -c Release -r win-x64 
 | --- | --- |
 | `AnnotationLayoutHelperTests.cs` | 字級等比縮放與邊界夾限、圖片等比例置中、字級貼合外框（含長文字換行）、粗體高度估算、無效圖片尺寸退回置中預設。 |
 | `DocumentWorkflowTests.cs` | 頁面旋轉／插入／刪除／移動與 Undo/Redo、PDF 儲存／合併／匯出輸出有效性、設定檔存取、Phase 2 各標註與浮水印／頁碼寫入、色碼解析、標註再編輯與歷史紀錄。 |
-| `EditorEnhancementTests.cs` | 16 色色盤唯一性與有效性、樣式規則矩陣（工具模式與選取標註）、旋轉座標往返換算、高斯模糊核心（均勻影像、對稱脈衝、旋轉）、模糊標註複製與 Undo/Redo 保留影像位元組、含模糊標註的 PDF 匯出。 |
+| `EditorEnhancementTests.cs` | 20 色色盤唯一性與有效性、樣式規則矩陣（工具模式與選取標註）、旋轉座標往返換算、馬賽克核心（均勻影像、方格平均色、旋轉）、符合寬度縮放計算、馬賽克標註複製與 Undo/Redo 保留影像位元組、含馬賽克標註的 PDF 匯出。 |
 
 執行：`dotnet test SimplePdfEditor.sln -c Debug -p:Platform=x64`。
 
@@ -460,7 +460,7 @@ dotnet publish src/SimplePdfEditor/SimplePdfEditor.csproj -c Release -r win-x64 
 - **首次顯示最佳化**：開啟文件時優先渲染可視頁，再於背景渲染側邊欄縮圖，避免縮圖與主頁競爭相同 `PdfDocument`。
 - **縮放錨點**：`Ctrl` + 滾輪縮放前擷取游標所在頁面與正規化座標，完成版面更新後換算目標捲動位移，維持游標所指內容不偏移。
 - **原子存檔**：所有 PDF 寫入皆先寫暫存檔再替換，並在失敗時清理暫存檔。
-- **取消與生命週期**：渲染使用 `CancellationTokenSource`；切換分頁／重建頁面會取消舊工作；避免在 UI 執行緒執行 PDF 解析與模糊運算。
+- **取消與生命週期**：渲染使用 `CancellationTokenSource`；切換分頁／重建頁面會取消舊工作；避免在 UI 執行緒執行 PDF 解析與馬賽克運算。
 - **影像快取與減少重繪**：以標註 Id 快取 `BitmapImage`；拖曳完成且選取框已存在時僅更新模型與選取框，不重建整個重疊層。
 - **錯誤處理**：服務層記錄日誌並依情況回傳 `null`／預設值或重新拋出；UI 層以 `InfoBar` 或 `ContentDialog` 呈現錯誤訊息，不吞例外。
 
@@ -477,7 +477,7 @@ dotnet publish src/SimplePdfEditor/SimplePdfEditor.csproj -c Release -r win-x64 
 - **替換渲染引擎**：實作 `IPdfRenderService`（例如 PDFium）並於 `App.xaml.cs` 更換註冊即可，無須修改 ViewModel 或 UI。
 - **替換編輯引擎**：實作 `IPdfEditService` 可改用其他 PDF 函式庫或保留原始文字結構的編輯方式。
 - **新增標註種類**：擴充 `AnnotationKind`、`EditorToolMode`、`AnnotationStyleResolver`、`MainWindow` 重疊層繪製與 `PdfSharpEditService.DrawAnnotations`。
-- **高斯模糊強度調整**：`PageBlurService.BlurSigmaPoints` 目前為固定常數 6.0，可擴充為標註屬性。
+- **馬賽克大小調整**：`PageMosaicService.MosaicBlockPoints` 目前為固定常數 8.0，可擴充為標註屬性。
 - **單一實例**：可於 `App.xaml.cs` 加入 Mutex／具名 Pipe，將第二實例的檔案參數轉交既有視窗開新分頁。
 - **PDF 原生文字選取與搜尋**：需渲染引擎（如 PDFium）或文字擷取層支援。
 

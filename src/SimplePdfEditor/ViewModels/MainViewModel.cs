@@ -53,7 +53,7 @@ public sealed partial class MainViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsInkMode))]
     [NotifyPropertyChangedFor(nameof(IsRectangleMode))]
     [NotifyPropertyChangedFor(nameof(IsEllipseMode))]
-    [NotifyPropertyChangedFor(nameof(IsGaussianBlurMode))]
+    [NotifyPropertyChangedFor(nameof(IsMosaicMode))]
     [NotifyPropertyChangedFor(nameof(IsAnnotationToolActive))]
     public partial EditorToolMode SelectedToolMode { get; set; } = EditorToolMode.Browse;
 
@@ -105,7 +105,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     public bool IsEllipseMode => SelectedToolMode == EditorToolMode.Ellipse;
 
-    public bool IsGaussianBlurMode => SelectedToolMode == EditorToolMode.GaussianBlur;
+    public bool IsMosaicMode => SelectedToolMode == EditorToolMode.Mosaic;
+
+    public double MinZoom => _options.MinZoom;
+
+    public double MaxZoom => _options.MaxZoom;
 
     public bool IsAnnotationToolActive => SelectedToolMode != EditorToolMode.Browse;
 
