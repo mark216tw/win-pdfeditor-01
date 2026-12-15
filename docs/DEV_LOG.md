@@ -4,6 +4,30 @@
 
 ---
 
+## 2026-12-16 - v1.10.1（ARM64 與非自包含發佈）
+
+### 目標
+新增 ARM64 建置支援，並將 GitHub Release 附件改為 x64／ARM64 非自包含（framework-dependent）zip，不提供安裝檔。
+
+### 變更
+- `Directory.Build.props`、`SimplePdfEditor.sln`：新增 ARM64 組態與 `win-arm64` Runtime Identifier，`PlatformTarget` 依平台切換。
+- `SimplePdfEditor.csproj`：關閉 `WindowsAppSDKSelfContained`；新增 `IncludeWinUIResourcesInPublish` 目標，於非自包含發佈時補齊 `SimplePdfEditor.pri` 與 `**\*.xbf`。
+- `README.md`、`CHANGELOG.md`、`RELEASE_NOTES.md`、`CONTRIBUTING.md`、`docs/USER_GUIDE.md`、`docs/ARCHITECTURE.md`、`AGENTS.md`：更新架構、執行階段需求與非自包含發佈說明。
+- GitHub Release `v1.10.1` 附件改為 `SimplePdfEditor-v1.10.1-win-x64.zip` 與 `SimplePdfEditor-v1.10.1-win-arm64.zip`，移除原自包含 zip。
+
+### 問題與解法
+- 非自包含發佈時 `dotnet publish` 未複製 `SimplePdfEditor.pri` 與 `.xbf`，啟動時在 `Microsoft.UI.Xaml.dll` 發生 `0xc000027b` → 以 `IncludeWinUIResourcesInPublish` 在發佈流程補齊資源檔，x64 可正常啟動。
+
+### 驗證
+- `dotnet build SimplePdfEditor.sln -c Debug -p:Platform=x64`、`-p:Platform=ARM64`、`dotnet test`（44 通過）、`dotnet format --verify-no-changes`。
+- x64／ARM64 非自包含發佈輸出已檢查無 `coreclr.dll`、`hostfxr.dll` 等 runtime，ARM64 執行檔與原生 DLL 為 ARM64 架構，x64 zip 可啟動。
+- ARM64 版尚未於 ARM64 裝置實測。
+
+### 限制
+- zip 不含 .NET 與 Windows App SDK Runtime，使用者需自行安裝 .NET 10 Runtime 與 Windows App Runtime 1.8。
+
+---
+
 ## 2026-12-16 - v1.10.1
 
 ### 目標

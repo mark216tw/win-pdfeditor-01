@@ -1,21 +1,26 @@
 # 使用指南（USER GUIDE）
 
-本指南說明「簡單PDF編輯器（SimplePdfEditor）」的安裝、介面與各項操作。適用版本：v1.10.0。
+本指南說明「簡單PDF編輯器（SimplePdfEditor）」的安裝、介面與各項操作。適用版本：v1.10.1。
 
 ## 1. 安裝與啟動
 
 ### 系統需求
 
-- Windows 11（Build 22000 以上），x64 架構。
-- 不支援 ARM64。
+- Windows 11（Build 22000 以上），x64 或 ARM64 架構。
+- 發佈版 zip 為非自包含（framework-dependent）套件，執行前需安裝 .NET 10 Runtime 與 Windows App Runtime 1.8。
 
 ### 取得與啟動程式
 
-本專案目前以原始碼建置為主：
+從 GitHub Release 下載對應架構的 zip（`SimplePdfEditor-v<版本>-win-x64.zip` 或 `SimplePdfEditor-v<版本>-win-arm64.zip`），解壓縮後直接執行 `SimplePdfEditor.exe`，不提供安裝程式。
+
+本專案也可以原始碼建置：
 
 ```powershell
 dotnet build SimplePdfEditor.sln -c Debug -p:Platform=x64
 dotnet run --project src/SimplePdfEditor/SimplePdfEditor.csproj -c Debug -p:Platform=x64
+
+# ARM64 建置（將 Platform 改為 ARM64）
+dotnet build SimplePdfEditor.sln -c Debug -p:Platform=ARM64
 ```
 
 建置完成後，執行檔位於：
@@ -254,6 +259,7 @@ src/SimplePdfEditor/bin/x64/Debug/net10.0-windows10.0.22000.0/SimplePdfEditor.ex
 | 問題 | 可能原因與處理方式 |
 | --- | --- |
 | 開啟 PDF 失敗 | 確認檔案存在且未被其他程式鎖定、格式為有效 PDF；可查看提示訊息列中的錯誤原因。 |
+| 解壓縮後無法啟動程式 | 確認已安裝 .NET 10 Runtime 與 Windows App Runtime 1.8，且下載的 zip 架構與系統相符（x64 或 ARM64）。 |
 | 雙擊 PDF 未以本程式開啟 | 需先在設定中註冊檔案關聯，並於 Windows「預設應用程式」中將 `.pdf` 指定為「簡單PDF編輯器」。搬移執行檔後需重新註冊。 |
 | 馬賽克沒有作用 | 空白頁不支援馬賽克；選取區域過小或頁面渲染失敗時會顯示錯誤訊息。 |
 | 中文字型顯示與 PDF 匯出不一致 | 匯出時會使用系統中的標楷體、微軟正黑體、Noto Sans TC、Segoe UI 或 Arial 等單一 `.ttf` 字型；未安裝時可能退回英文字型。 |
@@ -266,7 +272,8 @@ src/SimplePdfEditor/bin/x64/Debug/net10.0-windows10.0.22000.0/SimplePdfEditor.ex
 
 ## 12. 已知限制
 
-- 僅支援 Windows 11 x64，不支援 ARM64。
+- 支援 Windows 11 x64／ARM64；ARM64 版本目前完成編譯與封裝驗證，尚未於 ARM64 裝置上實測。
+- 發佈版不包含 .NET 與 Windows App SDK Runtime，需自行安裝 .NET 10 Runtime 與 Windows App Runtime 1.8。
 - 標註為非破壞性疊加模型，不重排或修改 PDF 原始文字與內嵌字型串流；可編輯模式需保留 `.annotations.json` 旁檔，扁平化匯出後無法再編輯標註。
 - 手繪畫筆與浮水印不支援選取再編輯。
 - 馬賽克方格大小固定約 8 PDF pt，不提供調整；馬賽克影像取自原始 PDF 頁面，範圍下先前加入的其他標註會被覆蓋而非被馬賽克，之後在範圍上新增的標註則繪製於馬賽克層之上。

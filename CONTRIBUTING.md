@@ -4,7 +4,7 @@
 
 ## 開發環境
 
-- Windows 11（Build 22000 以上），x64
+- Windows 11（Build 22000 以上），x64 或 ARM64（ARM64 可於 x64 主機交叉編譯）
 - .NET 10 SDK
 - Visual Studio 2022（選用，需支援 WinUI 3）或 VS Code
 - Git
@@ -19,6 +19,9 @@ dotnet build SimplePdfEditor.sln -c Debug -p:Platform=x64
 
 # 執行單元測試
 dotnet test SimplePdfEditor.sln -c Debug -p:Platform=x64
+
+# ARM64 建置驗證
+dotnet build SimplePdfEditor.sln -c Debug -p:Platform=ARM64
 
 # 程式碼格式檢查
 dotnet format SimplePdfEditor.sln --verify-no-changes

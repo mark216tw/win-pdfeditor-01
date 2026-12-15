@@ -3,7 +3,7 @@
 ![License](https://img.shields.io/badge/license-MIT-green.svg)
 ![.NET](https://img.shields.io/badge/.NET-10-512BD4.svg)
 ![WinUI 3](https://img.shields.io/badge/WinUI_3-Windows_App_SDK_1.8-0078D4.svg)
-![Platform](https://img.shields.io/badge/platform-Windows_11_x64-0078D4.svg)
+![Platform](https://img.shields.io/badge/platform-Windows_11_x64_%7C_ARM64-0078D4.svg)
 
 專為 Windows 11 設計的輕量、快速 PDF 瀏覽與編輯桌面應用程式，採用 **.NET 10** 與 **WinUI 3（Windows App SDK）** 開發。所有檔案皆於本機離線處理，不上傳任何資料；Phase 1 以 Windows 內建 `Windows.Data.Pdf` 渲染頁面，無須額外原生 PDF 函式庫。
 
@@ -51,8 +51,11 @@
 | 項目 | 需求 |
 | --- | --- |
 | 作業系統 | Windows 11（Build 22000 以上） |
-| 架構 | x64（不支援 ARM64） |
+| 架構 | x64 或 ARM64 |
 | 建置環境 | .NET 10 SDK |
+| 執行階段（發佈 zip） | .NET 10 Runtime、Windows App Runtime 1.8 |
+
+GitHub Release 提供 x64 與 ARM64 的非自包含（framework-dependent）zip 壓縮檔，解壓後直接執行 `SimplePdfEditor.exe`，不提供安裝程式；執行前需先安裝上述 .NET 10 Runtime 與 Windows App Runtime 1.8。
 
 ## 快速開始
 
@@ -65,14 +68,21 @@ dotnet test SimplePdfEditor.sln -c Debug -p:Platform=x64
 
 # 啟動應用程式（開發模式）
 dotnet run --project src/SimplePdfEditor/SimplePdfEditor.csproj -c Debug -p:Platform=x64
+
+# ARM64 建置（將 Platform 改為 ARM64）
+dotnet build SimplePdfEditor.sln -c Debug -p:Platform=ARM64
 ```
 
-建置後執行檔位於 `src/SimplePdfEditor/bin/x64/Debug/net10.0-windows10.0.22000.0/SimplePdfEditor.exe`。詳細操作請見 [使用指南](docs/USER_GUIDE.md)。
+建置後執行檔位於 `src/SimplePdfEditor/bin/x64/Debug/net10.0-windows10.0.22000.0/SimplePdfEditor.exe`（ARM64 為 `bin/ARM64/...`）。詳細操作請見 [使用指南](docs/USER_GUIDE.md)。
 
 ### 發佈（僅限明確需要時）
 
 ```powershell
-dotnet publish src/SimplePdfEditor/SimplePdfEditor.csproj -c Release -r win-x64 --self-contained true -p:WindowsAppSDKSelfContained=true -p:WindowsPackageType=None
+# x64 非自包含發佈
+dotnet publish src/SimplePdfEditor/SimplePdfEditor.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained false -p:WindowsAppSDKSelfContained=false -p:WindowsPackageType=None
+
+# ARM64 非自包含發佈
+dotnet publish src/SimplePdfEditor/SimplePdfEditor.csproj -c Release -r win-arm64 -p:Platform=ARM64 --self-contained false -p:WindowsAppSDKSelfContained=false -p:WindowsPackageType=None
 ```
 
 ## 鍵盤快捷鍵
@@ -146,7 +156,7 @@ docs/                          # 使用指南、架構、設計與開發紀錄
 
 ## 已知限制
 
-- 僅支援 Windows 11 x64，不支援 ARM64。
+- 支援 Windows 11 x64／ARM64；ARM64 版本目前完成編譯與封裝驗證，尚未於 ARM64 裝置上實測。
 - 預設儲存模式會保留可編輯標註於 `.annotations.json` 旁檔，PDF 本身不包含標註外觀；若只保留 PDF 或關閉此設定／匯出扁平化 PDF，標註才會寫入頁面內容但重開後無法再以標註物件編輯。原始 PDF 內嵌文字與字型串流不會被重排或修改；匯出單頁或合併時標註會扁平化寫入。
 - 文字搜尋依賴 PDF 內嵌文字層，掃描影像 PDF 需先 OCR；目前僅提供整頁文字複製，未提供拖曳選取任意文字範圍複製與表單填寫。
 - 列印經系統預設 PDF 檢視器的 `print` 動作處理，無法在程式內選擇印表機、份數或頁面範圍。

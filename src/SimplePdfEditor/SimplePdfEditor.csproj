@@ -8,7 +8,7 @@
     <UseWinUI>true</UseWinUI>
     <EnableMsixTooling>false</EnableMsixTooling>
     <WindowsPackageType>None</WindowsPackageType>
-    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
     <DefaultLanguage>zh-Hant</DefaultLanguage>
   </PropertyGroup>
 
@@ -20,6 +20,14 @@
     <PackageReference Include="PDFsharp" />
     <PackageReference Include="PdfPig" />
   </ItemGroup>
+
+  <Target Name="IncludeWinUIResourcesInPublish" AfterTargets="CopyFilesToPublishDirectory" Condition="'$(WindowsAppSDKSelfContained)' != 'true'">
+    <ItemGroup>
+      <_WinUIXbfToPublish Include="$(OutDir)**\*.xbf" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_WinUIXbfToPublish)" DestinationFiles="@(_WinUIXbfToPublish->'$(PublishDir)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(OutDir)$(AssemblyName).pri" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
 
   <ItemGroup>
     <Content Include="Assets\AppIcon.ico">

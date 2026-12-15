@@ -166,11 +166,11 @@ docs/DEV_LOG.md                # 開發過程紀錄（必要）
 - 專案名稱：簡單PDF編輯器（SimplePdfEditor）
 - 命名空間：Com.Mark.SimplePdfEditor；組件／執行檔名稱：SimplePdfEditor（`SimplePdfEditor.exe`）
 - UI 框架：WinUI 3（Windows App SDK，未封裝桌面模式）
-- 最低平台：Windows 11（build 22000），架構 x64
+- 最低平台：Windows 11（build 22000），架構 x64 與 ARM64
 - 特殊需求：
   - PDF 瀏覽渲染採 `IPdfRenderService` 介面抽象，Phase 1 以 Windows 11 原生 `Windows.Data.Pdf` 實作零原生依賴渲染；未來可無縫切換 PDFium。
   - PDF 編輯與結構操作採 `IPdfEditService` 介面抽象，以 `PDFsharp`（MIT 授權）實作合併、拆分、旋轉、刪除、排序、插入空白頁、覆蓋文字／註解寫入與另存新檔。
   - 提供完整系統選單（`MenuBar`）、工具列（`CommandBar`）、多頁籤瀏覽（`TabView`）、左側縮圖側邊欄、狀態列與 Undo/Redo 復原機制。
 - 已知限制：
-  - 僅支援 Windows 11 x64（不支援 ARM64）。
+  - 發佈版為非自包含 zip（x64／ARM64），使用者需自行安裝 .NET 10 Runtime 與 Windows App Runtime 1.8；ARM64 版尚未於 ARM64 裝置實測。
   - Phase 1 的文字編輯採非破壞性註解／文字方塊疊加寫入，不直接重排 PDF 原始內嵌字型串流。

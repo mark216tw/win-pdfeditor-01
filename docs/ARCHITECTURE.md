@@ -423,26 +423,29 @@ flowchart LR
 - `TargetFramework`：`net10.0-windows10.0.22000.0`
 - `TargetPlatformMinVersion`：`10.0.22000.0`
 - `Nullable`：`enable`、`ImplicitUsings`：`enable`、`TreatWarningsAsErrors`：`true`
-- `Platforms` / `PlatformTarget` / `RuntimeIdentifiers`：`x64` / `x64` / `win-x64`
-- `Version`：`1.8.0`、`AssemblyVersion` / `FileVersion`：`1.8.0.0`
+- `Platforms` / `PlatformTarget` / `RuntimeIdentifiers`：`x64;ARM64` / 依平台為 `x64` 或 `arm64` / `win-x64;win-arm64`
+- `Version`：`1.10.1`、`AssemblyVersion` / `FileVersion`：`1.10.0.0`
 - `Company`：`Mark`、`Product`：`簡單PDF編輯器`、`Copyright`：`Copyright © 2026 Mark`
 
 ### 9.2 應用程式專案設定（`SimplePdfEditor.csproj`）
 
 - `OutputType`：`WinExe`、`AssemblyName`：`SimplePdfEditor`、`RootNamespace`：`Com.Mark.SimplePdfEditor`
-- `UseWinUI`：`true`、`EnableMsixTooling`：`false`、`WindowsPackageType`：`None`、`WindowsAppSDKSelfContained`：`true`
+- `UseWinUI`：`true`、`EnableMsixTooling`：`false`、`WindowsPackageType`：`None`、`WindowsAppSDKSelfContained`：`false`
 - `DefaultLanguage`：`zh-Hant`、`ApplicationIcon`：`Assets\AppIcon.ico`、`ApplicationManifest`：`app.manifest`
 - 輸出複製項目：`Assets\AppIcon.ico`、`Assets\AppIcon.png`、`Assets\Cursors\PanGrabbing.cur`、`appsettings.json`。
+- `IncludeWinUIResourcesInPublish`：非自包含發佈時補齊 `SimplePdfEditor.pri` 與 `**\*.xbf`，避免遺漏 WinUI 資源而啟動失敗。
 
 ### 9.3 常用指令
 
 ```powershell
 dotnet build SimplePdfEditor.sln -c Debug -p:Platform=x64
+dotnet build SimplePdfEditor.sln -c Debug -p:Platform=ARM64
 dotnet test SimplePdfEditor.sln -c Debug -p:Platform=x64
 dotnet format SimplePdfEditor.sln --verify-no-changes
 
-# 僅在明確需要時發佈
-dotnet publish src/SimplePdfEditor/SimplePdfEditor.csproj -c Release -r win-x64 --self-contained true -p:WindowsAppSDKSelfContained=true -p:WindowsPackageType=None
+# 僅在明確需要時發佈（非自包含 zip，需自備 .NET 10 Runtime 與 Windows App Runtime 1.8）
+dotnet publish src/SimplePdfEditor/SimplePdfEditor.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained false -p:WindowsAppSDKSelfContained=false -p:WindowsPackageType=None
+dotnet publish src/SimplePdfEditor/SimplePdfEditor.csproj -c Release -r win-arm64 -p:Platform=ARM64 --self-contained false -p:WindowsAppSDKSelfContained=false -p:WindowsPackageType=None
 ```
 
 ## 10. 測試架構

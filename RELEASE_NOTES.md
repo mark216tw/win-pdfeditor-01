@@ -5,6 +5,10 @@
 ### 修正
 - 再次點擊已選取的工具按鈕時，工具不會被取消選取，維持原本的選取狀態。
 
+### 平台與發佈
+- **新增 ARM64 版**：Release 提供 Windows 11 x64 與 ARM64 兩個非自包含（framework-dependent）zip 壓縮檔，解壓後直接執行 `SimplePdfEditor.exe`，不提供安裝程式。
+- **需自行安裝執行階段**：zip 不含 .NET 與 Windows App SDK Runtime，執行前請先安裝 .NET 10 Runtime 與 Windows App Runtime 1.8。
+
 ---
 
 ## v1.10.0（2026-12-16）
