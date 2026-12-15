@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+
+  <data name="AppTitle" xml:space="preserve"><value>簡單PDF編輯器</value></data>
+
+  <!-- 系統選單 -->
+  <data name="MenuFile.Title" xml:space="preserve"><value>檔案</value></data>
+  <data name="MenuFileOpen.Text" xml:space="preserve"><value>開啟 PDF...</value></data>
+  <data name="MenuFileSave.Text" xml:space="preserve"><value>儲存</value></data>
+  <data name="MenuFileSaveAs.Text" xml:space="preserve"><value>另存新檔...</value></data>
+  <data name="MenuFileMerge.Text" xml:space="preserve"><value>合併 PDF...</value></data>
+  <data name="MenuFileSplit.Text" xml:space="preserve"><value>匯出目前頁面...</value></data>
+  <data name="MenuFileCloseTab.Text" xml:space="preserve"><value>關閉目前分頁</value></data>
+  <data name="MenuFileExit.Text" xml:space="preserve"><value>結束</value></data>
+
+  <data name="MenuEdit.Title" xml:space="preserve"><value>編輯</value></data>
+  <data name="MenuEditUndo.Text" xml:space="preserve"><value>復原</value></data>
+  <data name="MenuEditRedo.Text" xml:space="preserve"><value>重做</value></data>
+  <data name="MenuEditClearPageAnnotations.Text" xml:space="preserve"><value>清除目前頁面註解</value></data>
+
+  <data name="MenuView.Title" xml:space="preserve"><value>檢視</value></data>
+  <data name="MenuViewZoomIn.Text" xml:space="preserve"><value>放大</value></data>
+  <data name="MenuViewZoomOut.Text" xml:space="preserve"><value>縮小</value></data>
+  <data name="MenuViewZoomActual.Text" xml:space="preserve"><value>實際大小 (100%)</value></data>
+  <data name="MenuViewToggleSidebar.Text" xml:space="preserve"><value>顯示／隱藏縮圖側邊欄</value></data>
+  <data name="MenuViewThemeSystem.Text" xml:space="preserve"><value>顯示模式：跟隨系統</value></data>
+  <data name="MenuViewThemeLight.Text" xml:space="preserve"><value>顯示模式：淺色</value></data>
+  <data name="MenuViewThemeDark.Text" xml:space="preserve"><value>顯示模式：深色</value></data>
+
+  <data name="MenuPage.Title" xml:space="preserve"><value>頁面</value></data>
+  <data name="MenuPageRotateLeft.Text" xml:space="preserve"><value>向左旋轉 90°</value></data>
+  <data name="MenuPageRotateRight.Text" xml:space="preserve"><value>向右旋轉 90°</value></data>
+  <data name="MenuPageMoveUp.Text" xml:space="preserve"><value>頁面往前移</value></data>
+  <data name="MenuPageMoveDown.Text" xml:space="preserve"><value>頁面往後移</value></data>
+  <data name="MenuPageInsertBlank.Text" xml:space="preserve"><value>插入空白頁</value></data>
+  <data name="MenuPageDelete.Text" xml:space="preserve"><value>刪除目前頁面</value></data>
+
+  <data name="MenuTools.Title" xml:space="preserve"><value>工具</value></data>
+  <data name="MenuToolsBrowse.Text" xml:space="preserve"><value>瀏覽模式</value></data>
+  <data name="MenuToolsText.Text" xml:space="preserve"><value>新增文字方塊</value></data>
+  <data name="MenuToolsHighlight.Text" xml:space="preserve"><value>螢光筆標記</value></data>
+  <data name="MenuToolsWhiteout.Text" xml:space="preserve"><value>白色遮罩（覆蓋）</value></data>
+  <data name="MenuToolsInk.Text" xml:space="preserve"><value>手繪畫筆</value></data>
+  <data name="MenuToolsRectangle.Text" xml:space="preserve"><value>矩形外框</value></data>
+  <data name="MenuToolsEllipse.Text" xml:space="preserve"><value>橢圓外框</value></data>
+  <data name="MenuToolsGaussianBlur.Text" xml:space="preserve"><value>高斯模糊</value></data>
+  <data name="MenuToolsImage.Text" xml:space="preserve"><value>插入圖片／電子簽名</value></data>
+  <data name="MenuToolsWatermark.Text" xml:space="preserve"><value>加入浮水印...</value></data>
+  <data name="MenuToolsPageNumbers.Text" xml:space="preserve"><value>批次加入頁碼</value></data>
+  <data name="MenuToolsSettings.Text" xml:space="preserve"><value>設定與檔案關聯...</value></data>
+
+  <data name="MenuHelp.Title" xml:space="preserve"><value>說明</value></data>
+  <data name="MenuHelpSettings.Text" xml:space="preserve"><value>設定與檔案關聯...</value></data>
+  <data name="MenuHelpAbout.Text" xml:space="preserve"><value>關於簡單PDF編輯器</value></data>
+
+  <!-- 工具列 -->
+  <data name="ToolbarOpen.Label" xml:space="preserve"><value>開啟</value></data>
+  <data name="ToolbarSave.Label" xml:space="preserve"><value>儲存</value></data>
+  <data name="ToolbarUndo.Label" xml:space="preserve"><value>復原</value></data>
+  <data name="ToolbarRedo.Label" xml:space="preserve"><value>重做</value></data>
+  <data name="ToolbarBrowse.Label" xml:space="preserve"><value>瀏覽</value></data>
+  <data name="ToolbarText.Label" xml:space="preserve"><value>文字</value></data>
+  <data name="ToolbarHighlight.Label" xml:space="preserve"><value>螢光筆</value></data>
+  <data name="ToolbarWhiteout.Label" xml:space="preserve"><value>遮罩</value></data>
+  <data name="ToolbarInk.Label" xml:space="preserve"><value>畫筆</value></data>
+  <data name="ToolbarRectangle.Label" xml:space="preserve"><value>矩形</value></data>
+  <data name="ToolbarEllipse.Label" xml:space="preserve"><value>橢圓</value></data>
+  <data name="ToolbarGaussianBlur.Label" xml:space="preserve"><value>模糊</value></data>
+  <data name="ToolbarGaussianBlur.ToolTipService.ToolTip" xml:space="preserve"><value>高斯模糊（按住拖曳選取範圍）</value></data>
+  <data name="ToolbarImage.Label" xml:space="preserve"><value>圖片</value></data>
+  <data name="ToolbarRotateLeft.Label" xml:space="preserve"><value>左旋</value></data>
+  <data name="ToolbarRotateRight.Label" xml:space="preserve"><value>右旋</value></data>
+  <data name="ToolbarInsertBlank.Label" xml:space="preserve"><value>插入空白頁</value></data>
+  <data name="ToolbarDeletePage.Label" xml:space="preserve"><value>刪除目前頁面</value></data>
+  <data name="ToolbarMovePageUp.Label" xml:space="preserve"><value>頁面往前移</value></data>
+  <data name="ToolbarMovePageDown.Label" xml:space="preserve"><value>頁面往後移</value></data>
+  <data name="ToolbarMerge.Label" xml:space="preserve"><value>合併 PDF</value></data>
+  <data name="ToolbarExportPage.Label" xml:space="preserve"><value>匯出目前頁面</value></data>
+  <data name="ToolbarWatermark.Label" xml:space="preserve"><value>加入浮水印</value></data>
+  <data name="ToolbarPageNumbers.Label" xml:space="preserve"><value>批次加入頁碼</value></data>
+  <data name="ToolbarClearAnnotations.Label" xml:space="preserve"><value>清除目前頁面註解</value></data>
+  <data name="ToolbarToggleSidebar.Label" xml:space="preserve"><value>顯示／隱藏側邊欄</value></data>
+  <data name="ToolbarSettings.Label" xml:space="preserve"><value>設定與檔案關聯</value></data>
+  <data name="StyleBarColorFlyoutTitle.Text" xml:space="preserve"><value>選擇顏色</value></data>
+  <data name="ColorPickerAutomationFormat" xml:space="preserve"><value>選擇顏色，目前：{0}</value></data>
+  <data name="ColorSwatchAutomationFormat" xml:space="preserve"><value>顏色：{0}</value></data>
+  <data name="ColorNameBlack" xml:space="preserve"><value>黑色</value></data>
+  <data name="ColorNameDarkGray" xml:space="preserve"><value>深灰色</value></data>
+  <data name="ColorNameGray" xml:space="preserve"><value>灰色</value></data>
+  <data name="ColorNameWhite" xml:space="preserve"><value>白色</value></data>
+  <data name="ColorNameRed" xml:space="preserve"><value>紅色</value></data>
+  <data name="ColorNameOrangeRed" xml:space="preserve"><value>橘紅色</value></data>
+  <data name="ColorNameOrange" xml:space="preserve"><value>橘色</value></data>
+  <data name="ColorNameYellow" xml:space="preserve"><value>黃色</value></data>
+  <data name="ColorNameGreen" xml:space="preserve"><value>綠色</value></data>
+  <data name="ColorNameTeal" xml:space="preserve"><value>青綠色</value></data>
+  <data name="ColorNameBlue" xml:space="preserve"><value>藍色</value></data>
+  <data name="ColorNameIndigo" xml:space="preserve"><value>靛藍色</value></data>
+  <data name="ColorNamePurple" xml:space="preserve"><value>紫色</value></data>
+  <data name="ColorNamePink" xml:space="preserve"><value>桃紅色</value></data>
+  <data name="ColorNameHighlighterYellow" xml:space="preserve"><value>螢光黃色</value></data>
+  <data name="ColorNameSkyBlue" xml:space="preserve"><value>天藍色</value></data>
+  <data name="StyleBarFontSizeLabel.Text" xml:space="preserve"><value>字級：</value></data>
+  <data name="StyleBarBoldToggle.Content" xml:space="preserve"><value>B</value></data>
+  <data name="StyleBarBoldToggle.ToolTipService.ToolTip" xml:space="preserve"><value>粗體</value></data>
+  <data name="StyleBarStrokeLabel.Text" xml:space="preserve"><value>線寬：</value></data>
+  <data name="StyleBarEditTextButton.Content" xml:space="preserve"><value>編輯文字</value></data>
+  <data name="StyleBarReplaceImageButton.Content" xml:space="preserve"><value>更換圖片</value></data>
+  <data name="StyleBarDeleteAnnotationButton.Content" xml:space="preserve"><value>刪除標註</value></data>
+  <data name="ToolbarZoomOut.ToolTipService.ToolTip" xml:space="preserve"><value>縮小 (Ctrl+-)</value></data>
+  <data name="ToolbarZoomIn.ToolTipService.ToolTip" xml:space="preserve"><value>放大 (Ctrl++)</value></data>
+  <data name="ToolbarPrevPage.ToolTipService.ToolTip" xml:space="preserve"><value>上一頁</value></data>
+  <data name="ToolbarNextPage.ToolTipService.ToolTip" xml:space="preserve"><value>下一頁</value></data>
+  <data name="ToolbarPageIndicator.ToolTipService.ToolTip" xml:space="preserve"><value>點擊跳到指定頁面</value></data>
+  <data name="PageJumpHeader.Text" xml:space="preserve"><value>跳到頁面</value></data>
+  <data name="PageJumpItemFormat" xml:space="preserve"><value>第 {0} 頁</value></data>
+
+  <!-- 空狀態與側邊欄 -->
+  <data name="EmptyTitle.Text" xml:space="preserve"><value>歡迎使用簡單PDF編輯器</value></data>
+  <data name="EmptySubtitle.Text" xml:space="preserve"><value>開啟 PDF 檔案，或直接將檔案拖曳至此視窗即可開始瀏覽與編輯</value></data>
+  <data name="EmptyOpenButton.Content" xml:space="preserve"><value>開啟 PDF 檔案</value></data>
+  <data name="SidebarHeader.Text" xml:space="preserve"><value>頁面縮圖</value></data>
+  <data name="LoadingText.Text" xml:space="preserve"><value>正在處理 PDF...</value></data>
+  <data name="AnnotationHintText" xml:space="preserve"><value>在頁面空白處點擊即可放置註解；點擊既有標註可選取、移動或縮放，雙擊可編輯內容，右鍵可開啟選單</value></data>
+  <data name="BrowseHintText" xml:space="preserve"><value>按住滑鼠左鍵拖曳可平移畫面；點擊標註可選取並拖曳移動／縮放，雙擊可編輯內容</value></data>
+  <data name="StatusReady" xml:space="preserve"><value>就緒</value></data>
+  <data name="StatusSaved" xml:space="preserve"><value>已儲存檔案</value></data>
+  <data name="StatusExported" xml:space="preserve"><value>已匯出頁面</value></data>
+  <data name="StatusMerged" xml:space="preserve"><value>已合併 PDF 檔案</value></data>
+
+  <!-- 對話框文案 -->
+  <data name="DialogConfirmTitle" xml:space="preserve"><value>確認操作</value></data>
+  <data name="DialogDeletePageMessage" xml:space="preserve"><value>確定要刪除第 {0} 頁嗎？您仍可透過復原（Ctrl+Z）還原。</value></data>
+  <data name="DialogUnsavedTitle" xml:space="preserve"><value>尚有未儲存的變更</value></data>
+  <data name="DialogUnsavedMessage" xml:space="preserve"><value>檔案「{0}」有尚未儲存的變更，是否要先儲存再繼續？</value></data>
+  <data name="DialogSave" xml:space="preserve"><value>儲存</value></data>
+  <data name="DialogDiscard" xml:space="preserve"><value>不儲存</value></data>
+  <data name="DialogCancel" xml:space="preserve"><value>取消</value></data>
+  <data name="DialogDelete" xml:space="preserve"><value>刪除</value></data>
+  <data name="DialogOk" xml:space="preserve"><value>確定</value></data>
+  <data name="DialogAddTextTitle" xml:space="preserve"><value>新增文字方塊</value></data>
+  <data name="DialogEditTextTitle" xml:space="preserve"><value>編輯文字方塊</value></data>
+  <data name="DialogPickImageTitle" xml:space="preserve"><value>選擇圖片或電子簽名</value></data>
+  <data name="AnnotationMenuEditText" xml:space="preserve"><value>編輯文字...</value></data>
+  <data name="AnnotationMenuReplaceImage" xml:space="preserve"><value>更換圖片...</value></data>
+  <data name="AnnotationMenuDelete" xml:space="preserve"><value>刪除標註</value></data>
+  <data name="DialogAddTextPlaceholder" xml:space="preserve"><value>請輸入要新增的文字內容...</value></data>
+  <data name="DialogAboutTitle" xml:space="preserve"><value>關於簡單PDF編輯器</value></data>
+  <data name="DialogAboutBody" xml:space="preserve"><value>簡單PDF編輯器&#x0a;版本：{0}&#x0a;檔案版本：{1}&#x0a;&#x0a;專為 Windows 11 設計的輕量、快速 PDF 瀏覽與編輯工具。&#x0a;支援多頁籤瀏覽、頁面排序／旋轉／刪除／插入、合併與拆分，以及文字、螢光筆與遮罩標註。&#x0a;&#x0a;授權：MIT&#x0a;隱私說明：所有 PDF 檔案皆僅於本機處理，不會上傳至任何伺服器。</value></data>
+  <data name="ErrorCannotDeleteLastPage" xml:space="preserve"><value>文件至少需保留一頁，無法刪除最後一頁。</value></data>
+  <data name="ErrorOpenFailed" xml:space="preserve"><value>無法開啟 PDF 檔案：{0}</value></data>
+  <data name="ErrorSaveFailed" xml:space="preserve"><value>儲存 PDF 失敗：{0}</value></data>
+  <data name="ErrorMergeFailed" xml:space="preserve"><value>合併 PDF 失敗：{0}</value></data>
+  <data name="ErrorInvalidImage" xml:space="preserve"><value>無法讀取選取的圖片檔案，請確認格式為 PNG 或 JPG。</value></data>
+  <data name="ErrorBlurFailed" xml:space="preserve"><value>套用高斯模糊失敗：{0}</value></data>
+  <data name="ErrorBlurInvalidRegion" xml:space="preserve"><value>選取的模糊範圍無效，請重新拖曳較大的範圍。</value></data>
+  <data name="InfoBlurBlankPage" xml:space="preserve"><value>空白頁沒有可模糊的內容。</value></data>
+  <data name="DragDrawHintText" xml:space="preserve"><value>在頁面空白處按住左鍵拖曳即可繪製；點擊既有標註可選取、移動或縮放</value></data>
+  <data name="DialogWatermarkTitle" xml:space="preserve"><value>加入浮水印</value></data>
+  <data name="DialogWatermarkPlaceholder" xml:space="preserve"><value>例如：機密文件 / 僅供內部參考</value></data>
+  <data name="DialogWatermarkApplyAll" xml:space="preserve"><value>套用至全部頁面</value></data>
+  <data name="StatusWatermarkAdded" xml:space="preserve"><value>已加入浮水印</value></data>
+  <data name="StatusPageNumbersAdded" xml:space="preserve"><value>已於全部頁面加入頁碼</value></data>
+  <data name="DialogSettingsTitle" xml:space="preserve"><value>設定與檔案關聯</value></data>
+  <data name="SettingsFileAssocHeader" xml:space="preserve"><value>PDF 檔案關聯（.pdf）</value></data>
+  <data name="SettingsFileAssocStatusRegistered" xml:space="preserve"><value>目前狀態：已向 Windows 註冊 .pdf 檔案關聯</value></data>
+  <data name="SettingsFileAssocStatusNotRegistered" xml:space="preserve"><value>目前狀態：尚未註冊 .pdf 檔案關聯</value></data>
+  <data name="SettingsFileAssocDescription" xml:space="preserve"><value>註冊後可直接透過右鍵「開啟檔案」或 Windows 預設應用程式將簡單PDF編輯器設為 .pdf 預設開啟程式（不需系統管理員權限）。</value></data>
+  <data name="SettingsRegisterAssocButton" xml:space="preserve"><value>註冊 .pdf 檔案關聯</value></data>
+  <data name="SettingsUnregisterAssocButton" xml:space="preserve"><value>解除檔案關聯</value></data>
+  <data name="SettingsOpenDefaultAppsButton" xml:space="preserve"><value>開啟 Windows 預設應用程式設定</value></data>
+  <data name="SettingsAppearanceHeader" xml:space="preserve"><value>外觀與主題</value></data>
+  <data name="SettingsDisplayModeLabel" xml:space="preserve"><value>顯示模式</value></data>
+  <data name="SettingsColorThemeLabel" xml:space="preserve"><value>主題色彩</value></data>
+  <data name="StatusFileAssocRegistered" xml:space="preserve"><value>已成功註冊 .pdf 檔案關聯</value></data>
+  <data name="StatusFileAssocUnregistered" xml:space="preserve"><value>已解除 .pdf 檔案關聯</value></data>
+  <data name="ErrorFileAssocFailed" xml:space="preserve"><value>檔案關聯操作失敗：{0}</value></data>
+</root>

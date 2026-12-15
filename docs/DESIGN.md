@@ -1,0 +1,500 @@
+# 系統設計文件（DESIGN）
+
+本文件說明「簡單PDF編輯器（SimplePdfEditor）」的產品設計、互動流程、資料模型、關鍵演算法與設計取捨。版本對應：v1.6.0。
+
+## 1. 設計目標與原則
+
+1. **直覺、熟悉**：採用 Windows 11 Fluent 風格、系統選單（`MenuBar`）、工具列（`CommandBar`）、多頁籤（`TabView`）與縮圖側邊欄，降低學習成本。
+2. **離線與隱私優先**：所有 PDF 與圖片皆在本機處理，不連線、不上傳、無遙測。
+3. **非破壞性編輯**：開啟與瀏覽時不修改原始 PDF；所有頁面與標註操作先保留於記憶體模型並支援 Undo/Redo，儲存時才寫入新 PDF。
+4. **輕量且零原生渲染依賴（Phase 1）**：使用 Windows 內建 `Windows.Data.Pdf` 渲染，PDF 編輯採 MIT 授權的 PDFsharp。
+5. **一致的標註操作**：文字、螢光筆、白色遮罩、矩形、橢圓、圖片與高斯模糊皆可一致地選取、移動、縮放與再編輯；樣式列只顯示當下相關選項。
+6. **可維護與可替換**：核心能力以介面抽象，圖形化元件與平台 API 隔離於 `Helpers/` 與 `Services/`，便於測試與未來替換。
+
+## 2. 主要使用流程
+
+### 2.1 開啟 → 編輯 → 儲存
+
+```mermaid
+flowchart LR
+    A[啟動] --> B{有檔案?}
+    B -- 開啟/拖放/命令列 --> C[IPdfEditService.LoadPagesAsync]
+    C --> D[建立 DocumentTabViewModel]
+    D --> E[渲染可視頁面]
+    E --> F[背景渲染縮圖]
+    F --> G[瀏覽/縮放/頁面管理/標註]
+    G --> H{儲存?}
+    H -- 儲存/另存新檔 --> I[IPdfEditService.SaveDocumentAsync]
+    I --> J[暫存檔 + 原子替換]
+    J --> K[清除快取、重新載入、清除歷史與 Dirty]
+    H -- 關閉/結束 --> L{未儲存?}
+    L -- 是 --> M[儲存/捨棄/取消]
+    L -- 否 --> N[保存視窗設定並結束]
+```
+
+### 2.2 合併與匯出
+
+- **合併**：選取至少兩個 PDF → 選擇輸出檔 → `MergeFilesAsync` 依序匯入所有頁面 → 清除輸出檔渲染快取 → 自動開啟合併結果。
+- **匯出單頁**：以目前頁面的 `PdfPageModel` 呼叫 `ExportSinglePageAsync`，保留該頁旋轉與標註，輸出新 PDF。
+
+### 2.3 檔案關聯
+
+1. 使用者於設定對話框按下「註冊 .pdf 檔案關聯」。
+2. 服務寫入 `HKCU` 的 ProgID、`DefaultIcon`、`shell\open\command`、`.pdf\OpenWithProgids`、`Applications`、`Capabilities` 與 `RegisteredApplications`，並呼叫 `SHChangeNotify`。
+3. 使用者按下「開啟 Windows 預設應用程式設定」前往 `ms-settings:defaultapps` 完成預設程式選擇（Windows 11 保護 `UserChoice`，程式不直接修改）。
+
+## 3. 介面設計
+
+### 3.1 主視窗版面
+
+```text
+┌──────────────────────────────────────────────────────────────────────┐
+│ MenuBar：檔案 編輯 檢視 頁面 工具 說明                                  │
+├──────────────────────────────────────────────────────────────────────┤
+│ 主工具列（第一層核心工具）                          ...（第二層溢位） │
+├──────────────────────────────────────────────────────────────────────┤
+│ 浮動標註樣式列（依工具/選取顯示 顏色｜字級/粗體｜線寬｜標註動作）        │
+├──────────────────────────────────────────────────────────────────────┤
+│ InfoBar（成功/錯誤訊息，可關閉）                                       │
+├──────────────────────────────────────────────────────────────────────┤
+│ TabView（多文件分頁、關閉鈕、＋新增）                                  │
+├───────────────┬──────────────────────────────────────────────────────┤
+│ 縮圖側邊欄     │ ScrollViewer + 垂直連續多頁 StackPanel                │
+│ （216 DIP，可  │   每個頁面：Border > Grid(PageImage + OverlayCanvas)   │
+│  收合）        │                                                      │
+├───────────────┴──────────────────────────────────────────────────────┤
+│ 狀態列：狀態訊息/工具提示   上一頁 頁碼(可點擊跳頁) 下一頁   縮放控制  │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+- 無文件時顯示置中的歡迎空狀態卡片；載入中顯示半透明遮罩與 `ProgressRing`。
+- 視窗最小尺寸 960×640，預設 1280×820。
+- 卡片圓角 8 DIP、間距採 4 的倍數；工具列按鈕為 36×32 DIP 緊湊樣式。
+- 共用文字樣式定義於 `Styles/Controls.xaml`：Title 22 / Subtitle 16 / Body 14 / Caption 12。
+- 顏色與筆刷集中於 `Styles/Themes/DefaultColors.xaml` 的 Light／Dark `ThemeDictionaries`，XAML 以 `ThemeResource` 引用。
+
+### 3.2 選單與工具配置
+
+| 位置 | 群組 | 項目 |
+| --- | --- | --- |
+| 第一層工具列 | 檔案 | 開啟、儲存 |
+| 第一層工具列 | 歷史 | 復原、重做 |
+| 第一層工具列 | 瀏覽與標註 | 瀏覽、文字、螢光筆、畫筆、圖片、矩形、橢圓、高斯模糊、白色遮罩 |
+| 第一層工具列 | 頁面旋轉 | 向左旋轉、向右旋轉 |
+| 第二層 `...` | 頁面管理 | 插入空白頁、刪除頁面、頁面上移、頁面下移 |
+| 第二層 `...` | 文件處理 | 合併、匯出目前頁面、浮水印、頁碼、清除本頁註解 |
+| 第二層 `...` | 檢視與系統 | 切換側邊欄、設定 |
+
+工具按鈕僅顯示圖示（`DefaultLabelPosition="Collapsed"`），名稱與快捷鍵放於 `ToolTipService.ToolTip`，並設定 `AutomationProperties.Name`。工具圖示以 `Segoe Fluent Icons` 與 16×16 向量 `PathIcon` 繪製，矩形／橢圓幾何經對稱置中調整。
+
+### 3.3 空狀態、載入、錯誤與破壞性操作
+
+| 狀態 | 設計 |
+| --- | --- |
+| 空狀態 | 顯示應用程式圖示、標題、說明與「開啟 PDF 檔案」主要按鈕。 |
+| 載入中 | `IsBusy` 為 true 時顯示 `LoadingOverlay`（`ProgressRing` + 文字）。 |
+| 成功訊息 | `InfoBar` 以 `Success` 顯示，可關閉。 |
+| 錯誤訊息 | `InfoBar` 以 `Error` 顯示，包含具體原因。 |
+| 刪除頁面 | `ContentDialog` 二次確認，預設按鈕為取消。 |
+| 未儲存變更 | `ContentDialog` 提供儲存（主要）／捨棄（次要）／取消（關閉）。 |
+
+### 3.4 顯示模式與主題
+
+- **顯示模式**：`System`（跟隨系統）、`Light`、`Dark`。
+- **主題色彩**：`EyeCare`（黃色護眼）、`ClassicBlue`（經典藍，預設）、`ForestGreen`（森林綠）、`TwilightPurple`（暮色紫）、`NeutralGray`（中性灰）。
+- 每款主題各自定義 Light 與 Dark 的 Surface／Sidebar／Canvas／Accent 四色；`ThemeManager.ApplyColorTheme` 依顯示模式選色，寫入根元素動態資源（`AppSurfaceBrush`、`AppSidebarBrush`、`AppCanvasBackgroundBrush`、`AppAccentBrush`、`AppAccentSoftBrush`），並透過暫時切換 `RequestedTheme` 觸發 `ThemeResource` 重新套用。
+- 兩項設定彼此獨立並存入 `UserSettings.ThemeMode` 與 `UserSettings.ColorTheme`。
+
+## 4. 工具與標註模型設計
+
+### 4.1 工具模式（`EditorToolMode`）
+
+`Browse`、`Text`、`Highlight`、`Whiteout`、`Ink`、`Rectangle`、`Ellipse`、`GaussianBlur`。
+
+- 圖片採命令式操作，不佔用工具模式；點擊後直接開啟選檔對話框，插入完成後切回 `Browse`。
+- `MainViewModel.SelectedToolMode` 變更時，若不是 `Browse` 會清除目前標註選取；離開工具或視窗失焦時重設拖曳游標。
+
+### 4.2 標註種類（`AnnotationKind`）
+
+`Text`、`Highlight`、`Whiteout`、`Ink`、`Rectangle`、`Ellipse`、`GaussianBlur`、`Image`、`Watermark`。
+
+### 4.3 樣式列顯示規則
+
+由 `AnnotationStyleResolver.Resolve(mode, selectedKind)` 決定：若目前有選取標註，以標註種類為準；否則依工具模式。特徵旗標為 `Color`、`Font`、`Bold`、`Stroke`：
+
+| 工具模式 | 選取標註種類 | Color | Font/Bold | Stroke |
+| --- | --- | --- | --- | --- |
+| Text | Text | ✔ | ✔ | — |
+| Highlight | Highlight | ✔ | — | — |
+| Ink | Ink | ✔ | — | ✔ |
+| Rectangle / Ellipse | Rectangle / Ellipse | ✔ | — | ✔ |
+| Whiteout | Whiteout | — | — | — |
+| GaussianBlur | GaussianBlur | — | — | — |
+| Browse | 無選取 | — | — | — |
+
+- 有任何可調樣式或已選取標註時顯示樣式列，否則整列隱藏。
+- 分隔線僅在相鄰群組皆可見時顯示。
+- 已選取標註時顯示動作群組：所有可編輯標註皆有「刪除標註」，文字多「編輯文字」，圖片多「更換圖片」。
+
+### 4.4 樣式選項
+
+- **顏色**：`ColorPalette.All` 定義 16 色（4×4 色盤），每色有資源鍵與 `#AARRGGBB` 色碼；滑鼠 hover 僅變更外框粗細與顏色，不改色塊背景。選取標註時，屬性列會載入該標註顏色；非色盤中的既有色碼仍可顯示但目前色盤無對應勾選。
+- **字級**：10、12、14、18、24、32、48、64、72 pt；若選取的文字標註經縮放後為非標準字級，下拉清單會動態加入並排序，確保顯示值與實際值一致。
+- **線寬**：1.5、2.5、4.0、6.0 pt；載入既有標註時會選取最接近的選項。
+- **粗體**：`BoldToggleButton` 切換，預覽與 PDF 匯出（`BoldSimulation`）皆支援。
+
+## 5. 互動設計與狀態機
+
+### 5.1 瀏覽模式
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Panning: 左鍵按下（頁面空白/背景）
+    Panning --> Idle: 左鍵放開 / 失去捕獲 / 失焦 / 工具切換
+    Idle --> AnnotationSelected: 左鍵點擊標註
+    AnnotationSelected --> Dragging: 左鍵按住拖曳（移動）
+    AnnotationSelected --> Resizing: 拖曳四角控制點
+    Dragging --> AnnotationSelected: 放開（記錄單次 Undo）
+    Resizing --> AnnotationSelected: 放開（文字重算字級 / 模糊重產生）
+    AnnotationSelected --> Idle: Esc / 點擊空白
+```
+
+- 平移：`PageViewportHost` 接收 `PointerPressed/Moved/Released/CaptureLost`，按下時以自訂握拳游標（`NativeCursorHelper`）取代箭頭，位移套用至 `ScrollViewer.ChangeView`。
+- 平移與標註拖曳不衝突：標註元素的 `PointerPressed` 會設定 `e.Handled = true`；`PageViewportHost` 僅在未被標註處理時啟動平移。
+
+### 5.2 拖曳繪製（Ink／Rectangle／Ellipse／Highlight／Whiteout／GaussianBlur）
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Drawing: 在頁面左鍵按下（非 Browse/Text 工具）
+    Drawing --> Preview: PointerMoved 更新預覽
+    Preview --> Drawing: 持續移動
+    Drawing --> Commit: 左鍵放開
+    Preview --> Commit: 左鍵放開
+    Commit --> Idle: 建立模型 + Undo 紀錄 + 重繪重疊層
+    Commit --> BlurGenerating: 高斯模糊
+    BlurGenerating --> Idle: 產生 PNG 並加入/錯誤訊息
+```
+
+- 預覽：畫筆為 `Polyline` 即時加入點；矩形／橢圓為外框；螢光筆為半透明矩形；白色遮罩為白色矩形；高斯模糊為虛線半透明矩形。
+- 完成條件：畫筆至少 2 點；形狀寬與高皆至少 8 DIP（否則丟棄）。
+- 新增標註時以正規化座標存入模型並記錄 Undo；顏色／線寬取自 `MainViewModel` 的目前選項（白色遮罩固定白色，螢光筆線寬固定 1.5）。
+
+### 5.3 文字工具
+
+1. 點擊頁面 → 計算點擊位置正規化座標（X/Y 上限夾限 0.96）。
+2. 開啟文字輸入 `ContentDialog`，對話框開啟後以 `DispatcherQueue` 聚焦輸入框並將游標移至結尾。
+3. 確定且非空白 → 以預設寬度 28%、依字級與內容計算高度，建立 `Text` 標註。
+4. 輸入框為單行（`AcceptsReturn=false`），內容前後空白會被修剪。
+
+### 5.4 選取、移動、縮放與再編輯
+
+- 可編輯種類：`Text`、`Highlight`、`Whiteout`、`Rectangle`、`Ellipse`、`GaussianBlur`、`Image`；`Ink` 與 `Watermark` 不可選取再編輯。
+- 移動門檻 3 DIP，避免點擊誤判為拖曳；移動範圍夾限於頁面內。
+- 四角控制點（9×9 DIP，`ResizeHandleSize`）對應 `ResizeTopLeft/TopRight/BottomLeft/BottomRight`；最小尺寸 18×16 DIP；拖曳時同步更新虛線外框與四個控制點。
+- 拖曳期間即時更新元素位置／尺寸；文字同步以 `CalculateFontSizeToFitBounds` 重算顯示字級並更新 `LineHeight`。
+- 放開後：
+  - 文字：將新範圍與新字級寫入模型（單次 Undo）。
+  - 高斯模糊：以最終範圍重新呼叫 `IPageBlurService.CreateBlurPatchAsync`，清除該標註快取影像，將位置／尺寸與新 `ImageBytes` 合併為單次 Undo 更新。
+  - 其他標註：寫入新範圍（單次 Undo）。
+- 若拖曳完成且已有選取框（`_editDragHadAdorner`），且非模糊標註，不重建整個重疊層以避免閃爍；僅更新模型與選取框。
+- 右鍵選單：文字 → 編輯文字／刪除；圖片 → 更換圖片／刪除；其他可編輯標註 → 刪除。
+- 鍵盤：`Delete` 刪除選取標註；`Esc` 取消選取。
+- 雙擊：文字開啟編輯文字；圖片開啟更換圖片。
+
+### 5.5 圖片插入流程
+
+1. 點擊工具列圖片按鈕或「工具 → 插入圖片／電子簽名...」。
+2. 以 `NativeFileDialogHelper.PickImageFile` 開啟原生 Win32 檔案對話框（記憶上次資料夾）。
+3. 取消選檔：維持原工具模式，不變更文件。
+4. 選檔後讀取位元組，以 `BitmapHelper.GetPixelSizeAsync` 取得像素尺寸；失敗顯示 `ErrorInvalidImage`。
+5. 以 `AnnotationLayoutHelper.CalculateCenteredImageBounds` 計算等比例置中範圍（預設寬度 30%、最大高度 55%）。
+6. 建立 `Image` 標註加入目前頁面、切換工具為 `Browse`、自動選取並重繪重疊層。
+
+### 5.6 高斯模糊流程
+
+1. 拖曳選取範圍放開後建立暫存 `GaussianBlur` 標註。
+2. 空白頁：不建立標註，顯示資訊訊息 `InfoBlurBlankPage`，重繪重疊層。
+3. 非空白頁：期間 `_isBlurGenerating = true` 阻止其他畫布指標操作 → 呼叫 `CreateBlurPatchAsync`。
+4. 成功且文件／頁面仍為同一個：寫入 `ImageBytes` 並加入頁面標註；失敗顯示 `ErrorBlurFailed` 或 `ErrorBlurInvalidRegion`。
+5. 重新繪製該頁重疊層；之後可如其他標註般選取、移動、縮放與刪除。
+
+### 5.7 縮放錨點（`Ctrl` + 滾輪）
+
+1. `PointerWheelChanged` 且 `Ctrl` 按下時，阻止進一步捲動。
+2. `TryCaptureZoomAnchor` 依指標所在的頁面與座標算出正規化位置，記錄指標在視窗中的位置。
+3. 呼叫 `MainViewModel.ZoomIn/ZoomOut`（步進 0.15，範圍 0.25～4.0）。
+4. `DocumentTabViewModel.ZoomFactor` 變更 → `UpdatePageHostSizesForZoomAsync` 更新所有頁面顯示尺寸、重設渲染狀態。
+5. 依目標頁面的新顯示尺寸與正規化位置反推目標水平／垂直捲動偏移，於版面更新後 `ChangeView`（無動畫），使游標所指內容維持在原本的視窗位置。
+
+### 5.8 對話框一覽
+
+| 對話框 | 觸發 | 內容 |
+| --- | --- | --- |
+| 新增／編輯文字 | 文字工具點擊頁面／雙擊或選單編輯 | 單行 `TextBox` + 確定／取消 |
+| 浮水印 | 工具 → 新增浮水印 | 文字輸入 + 「套用至全部頁面」勾選（預設勾選） |
+| 刪除頁面確認 | 頁面 → 刪除頁面 | 確認訊息 + 刪除／取消 |
+| 未儲存變更 | 關閉分頁或視窗 | 儲存／捨棄／取消 |
+| 設定與檔案關聯 | 工具／說明 → 設定 | 檔案關聯狀態與按鈕、顯示模式下拉、主題色彩下拉 |
+| 關於 | 說明 → 關於 | 版本與檔案版本（由組件屬性讀取） |
+
+## 6. 資料模型設計
+
+### 6.1 `PdfPageModel`
+
+| 屬性 | 型別 | 說明 |
+| --- | --- | --- |
+| `Id` | `Guid` | 頁面唯一識別碼。 |
+| `SourceFilePath` | `string?` | 來源 PDF 路徑；空白頁為 `null`。 |
+| `SourcePageIndex` | `int` | 來源 PDF 的 0-based 頁碼；空白頁為 -1。 |
+| `IsBlankPage` | `bool` | `SourceFilePath` 為空或 `SourcePageIndex < 0`。 |
+| `RotationDegrees` | `int` | 額外旋轉角度（0／90／180／270）。 |
+| `BaseWidthPoints` / `BaseHeightPoints` | `double` | 原始頁面尺寸（PDF Point，預設 A4 595×842）。 |
+| `EffectiveWidthPoints` / `EffectiveHeightPoints` | `double` | 套用旋轉後的視覺寬高（90／270 度時寬高交換）。 |
+| `Annotations` | `List<PageAnnotation>` | 此頁標註集合。 |
+| `Clone()` | 方法 | 深層複製頁面與所有標註。 |
+
+### 6.2 `PageAnnotation`
+
+| 屬性 | 型別 | 預設 | 說明 |
+| --- | --- | --- | --- |
+| `Id` | `Guid` | 新 GUID | 標註唯一識別碼（選取與影像快取鍵）。 |
+| `Kind` | `AnnotationKind` | — | 標註種類。 |
+| `NormalizedX` / `NormalizedY` | `double` | 0 | 左上角正規化座標（0～1，相對於目前視覺頁面）。 |
+| `NormalizedWidth` / `NormalizedHeight` | `double` | 0 | 正規化寬高（0～1）。 |
+| `Text` | `string` | `""` | 文字內容（Text／Watermark）。 |
+| `FontSize` | `double` | 14 | 字級（pt）。 |
+| `IsBold` | `bool` | false | 是否粗體。 |
+| `ColorHex` | `string` | `#FF1A1D24` | ARGB Hex 顏色。 |
+| `StrokeThickness` | `double` | 2.5 | 線寬（pt）。 |
+| `Opacity` | `double` | 1.0 | 不透明度（0～1）。 |
+| `StrokePoints` | `List<NormalizedPoint>` | 空集合 | 畫筆路徑點（正規化座標）。 |
+| `ImageBytes` | `byte[]?` | null | 圖片／簽名或高斯模糊 PNG 位元組。 |
+| `Clone()` | 方法 | — | 深層複製（`StrokePoints` 與 `ImageBytes` 皆複製陣列）。 |
+
+### 6.3 `DocumentSnapshot`
+
+- 建構時複製頁面清單與目前選取頁索引，用於 Undo/Redo。
+- 不保存 `FilePath`、`ZoomFactor` 或 `IsDirty`；`Undo()`／`Redo()` 只還原頁面與選取頁，並將 `IsDirty` 設為 true。
+
+### 6.4 `UserSettings`
+
+| 欄位 | 預設 | 說明 |
+| --- | --- | --- |
+| `WindowX` / `WindowY` | `null` | 視窗左上角（螢幕像素）。 |
+| `WindowWidth` / `WindowHeight` | 1280 / 820 | 視窗尺寸（不低於 960×640）。 |
+| `IsMaximized` | false | 是否最大化。 |
+| `ThemeMode` | `System` | `System` / `Light` / `Dark`。 |
+| `ColorTheme` | `ClassicBlue` | 主題色彩鍵。 |
+| `IsSidebarOpen` | true | 側邊欄是否展開。 |
+| `RecentFiles` | 空清單 | 最近開啟檔案路徑，上限由 `AppOptions.MaxRecentFiles` 控制。 |
+
+### 6.5 `AppOptions`
+
+`AppName`、`MaxRecentFiles`（10）、`DefaultZoom`（1.0）、`MinZoom`（0.25）、`MaxZoom`（4.0）、`ZoomStep`（0.15）、`RenderCacheCapacity`（24，最小 8）。
+
+## 7. 座標系統與頁面旋轉
+
+- **視覺頁面座標**：標註的 `NormalizedX/Y/Width/Height` 皆相對於目前套用旋轉後的視覺頁面（0～1）。UI 顯示與命中測試直接乘上 `DisplayWidth/DisplayHeight`。
+- **原始頁面座標**：PDF 匯出時，PDFsharp 頁面本身已套用 `Rotate`，但模糊影像需依原始頁面座標定位，因此 `BlurRegionHelper` 提供換算：
+
+| 旋轉（順時針） | 視覺 → 原始來源 (`ToSourceRect`) | 原始 → 視覺 (`ToVisualRect`) |
+| --- | --- | --- |
+| 0° | `(x, y, w, h)` | `(x, y, w, h)` |
+| 90° | `(y, 1 - x - w, h, w)` | `(1 - y - h, x, h, w)` |
+| 180° | `(1 - x - w, 1 - y - h, w, h)` | `(1 - x - w, 1 - y - h, w, h)` |
+| 270° | `(1 - y - h, x, h, w)` | `(y, 1 - x - w, h, w)` |
+
+- 換算結果會夾限於 `[0,1]` 且寬高不超出剩餘範圍。
+- 其他標註（文字、形狀、畫筆、圖片、浮水印）在 PDF 匯出時直接以視覺座標乘上 PDFsharp 頁面的寬高比例繪製；僅高斯模糊影像因需對應原始頁面渲染內容，額外進行視覺↔來源座標換算與旋轉補償。
+- 模糊 PNG 在產生時已依頁面旋轉角度順時針旋轉為視覺方向；匯出時再依旋轉角度反向旋轉補償定位。
+
+## 8. 渲染管線設計
+
+### 8.1 連續多頁容器
+
+- 每頁建立一個 `PageViewHost`：
+  - `Container`：`Border`（紙張背景 `AppPagePaperBrush`、無邊框與內距）。
+  - `SurfaceGrid`：固定顯示寬高，包含 `PageImage` 與 `OverlayCanvas`。
+  - `OverlayCanvas`：透明背景，接收指標事件，存放標註視覺與選取框。
+- 顯示尺寸：`max(120, EffectiveWidthPoints × 1.25 × ZoomFactor)` 與對應高度；頁面間距 `PageSpacing = 4` DIP；垂直置中排列於 `PagesStackPanel`。
+- 空白頁不載入影像（`PageImage.Source = null`），仍顯示紙張背景與重疊層。
+
+### 8.2 可視頁延遲渲染
+
+1. `RenderVisiblePagesAsync` 依 `PageScrollViewer.VerticalOffset` 與 `ViewportHeight` 計算每頁在堆疊中的垂直範圍。
+2. 分為 `primaryHosts`（與視窗相交）與 `bufferHosts`（上下各擴張一個視窗高度）。
+3. 先依序 `await` 渲染 primary（讓畫面立即出現），再渲染 buffer。
+4. 若版面尚未量測（primary 為空），以目前選取頁與前後相鄰頁作為優先順序。
+5. `RenderPageHostAsync`：
+   - 目標點陣寬度 = `clamp(round(DisplayWidth × 1.5), 240, 3200)`。
+   - 需要重新渲染的條件：`PageImage.Source` 為 null、`RenderedRasterWidth` 不符、或 `RenderedRotation` 與頁面旋轉不符。
+   - 若同一目標正在渲染中（`IsRendering` 且 `RenderingRasterWidth/Rotation` 相同），不重複進入。
+   - 渲染完成後以 `BitmapHelper.FromBytesAsync` 建立 `BitmapImage`；旋轉以 `RotateTransform`（中心原點 0.5, 0.5）套用，避免重新渲染即可顯示 90/180/270 旋轉。
+   - 頁面影像完成後，如重疊層尚未繪製或要求強制更新，呼叫 `RenderAnnotationOverlayAsync`。
+6. 取消策略：以文件層級 `_pageRenderCts` 管理；重建頁面與縮放時取消，`ViewChanged`／`SizeChanged` 不取消進行中的可視頁渲染，避免初次載入空白。`IsOverlayRendered` 與渲染狀態欄位避免競態與重複工作。
+
+### 8.3 縮圖渲染
+
+- 文件可視頁渲染完成後，於背景啟動 `RenderAllThumbnailsAsync`：逐頁呼叫 `RenderPageAsync`（目標寬度 220 px），設定 `PageThumbnailViewModel.ThumbnailImage`。
+- 空白頁與已有 `ThumbnailImage` 的頁面會略過；切換文件或重建時取消先前工作並以新的 `_thumbnailRenderCts` 管理。
+
+### 8.4 標註重疊層
+
+`RenderAnnotationOverlayAsync(host)` 會清空並重建該頁 `OverlayCanvas`（除非拖曳完成且已有選取框的效能最佳化路徑）：
+
+| 標註種類 | 預覽元素 |
+| --- | --- |
+| `Highlight` | `Border`，填色為標註色 × 0.42 alpha，圓角 2。 |
+| `Whiteout` | `Border`，白色填色 + 細邊框。 |
+| `Rectangle` | `Rectangle`，透明填色 + 色框，線寬依縮放調整（最小 1）。 |
+| `Ellipse` | `Ellipse`，透明填色 + 色框。 |
+| `GaussianBlur` | `Image`，顯示快取或解碼後的 `ImageBytes`。 |
+| `Ink` | `Polyline`，圓端點與圓接合。 |
+| `Image` | `Border` + `Image`（`Stretch=Uniform`）。 |
+| `Watermark` | `TextBlock`，旋轉 -35°，半透明，置中。 |
+| `Text` | `Border`（淡強調背景 + 色框）+ `TextBlock`（自動換行、固定行高、垂直置中）。 |
+
+- 標註元素若為可編輯種類，會掛載 `PointerPressed`（選取 + 開始移動）、`DoubleTapped`（文字／圖片編輯）、`RightTapped`（右鍵選單）。
+- 選取的標註會額外繪製虛線外框（`_editSelectionFrame`）與四個角落控制點。
+
+## 9. 關鍵演算法
+
+### 9.1 文字字級貼合外框
+
+`AnnotationLayoutHelper`：
+
+- 常數：`MinFontSize = 8`、`MaxFontSize = 72`、`TextLineHeightFactor = 1.2`、`TextContentInset = 2`。
+- 字元寬度估算（em）：ASCII 空白 0.35（Tab 2.0）、大寫 0.65、數字 0.58、標點／符號 0.50、其他 0.56；CJK（U+2E80～U+A4CF、韓文、相容表意文字、全形符號等）1.0；其餘 0.65。粗體再乘 1.05。
+- `CalculateFontSizeToFitBounds(text, boxWidth, boxHeight, min, max, isBold)`：
+  - 可用寬高扣除 `TextContentInset`。
+  - 高度上限：`availableHeight / 1.2`；若文字空白直接回傳高度上限夾限值。
+  - 以二分搜尋（36 次迭代）找最大字級，使所有行寬不超過可用寬度且總行高不超過可用高度。
+  - 若最小字級仍放不下，回傳最小字級。
+- `CalculateRequiredHeight(text, boxWidth, fontSize, isBold)`：計算換行行數後回傳 `行數 × 字級 × 1.2 + 2`，用於新增文字與修改字級／粗體時調整外框高度。
+- `ScaleFontSizeForBounds`：保留依寬高比例縮放的舊方法，取寬高比例較小者夾限。
+
+### 9.2 圖片等比例置中
+
+`CalculateCenteredImageBounds(imagePixelWidth, imagePixelHeight, pageWidthPoints, pageHeightPoints, widthFraction=0.30, maxHeightFraction=0.55)`：
+
+1. 目標寬度比例夾限 0.05～0.80，最大高度比例夾限 0.05～0.90。
+2. 依圖片長寬比與頁面比例換算高度；若超過最大高度，改以最大高度反推寬度。
+3. 以 `(1 - width) / 2`、`(1 - height) / 2` 置中。
+4. 圖片尺寸或頁面尺寸無效時退回置中預設尺寸（寬 0.26、高 0.16）。
+
+### 9.3 高斯模糊
+
+`GaussianBlurHelper.BlurBgra(pixels, width, height, sigma)`：
+
+- 輸入為 BGRA 4 通道位元組陣列；若 `sigma <= 0.01` 直接複製。
+- 半徑 `ceil(3σ)`；核心權重 `exp(-i² / (2σ²))` 並正規化。
+- **可分離卷積**：先水平（每個像素對同一列左右取樣）存入中間緩衝，再垂直（同一行上下取樣）輸出；取樣座標以 `Math.Clamp` 夾限於邊界。
+- 水平以 `Parallel.For(0, height, ...)` 平行化列、垂直以 `Parallel.For(0, width, ...)` 平行化行。
+- `RotateClockwiseBgra(pixels, width, height, degrees)`：支援 90（維度交換）、180、270 度順時針旋轉，回傳新尺寸。
+
+`PageBlurService.CreateBlurPatchAsync` 參數與設計：
+
+- 渲染寬度：`clamp(1000 / max(0.02, 選取區域長邊比例), 600, 3600)`。
+- `sigmaPixels = clamp(6.0 * (pixelWidth / BaseWidthPoints), 4, 120)`（約等於 6 PDF pt）。
+- Padding：`ceil(sigmaPixels * 3) + 1` 像素，降低邊緣接縫；模糊後裁回目標區域。
+- 解碼使用 WinRT `BitmapDecoder`（Bgra8、Premultiplied），編碼使用 `BitmapEncoder.PngEncoderId`（96 DPI）。
+- 旋轉頁面：先依原始頁面座標裁切，模糊後依頁面旋轉角度順時針旋轉輸出 PNG，預覽與匯出共用同一份影像。
+
+### 9.4 色碼解析
+
+`ColorHexHelper.ParseArgb` 支援 `#AARRGGBB`、`#RRGGBB`（自動補 alpha 255），無效輸入退回預設深色 `(255, 26, 29, 36)`。`ToUiColor` 可再乘上不透明度並轉為 `Windows.UI.Color`。
+
+### 9.5 Undo / Redo
+
+- 每個修改操作在變更前呼叫 `RecordHistory()`，將目前完整文件狀態深層複製為 `DocumentSnapshot` 推入 undo 堆疊，並清空 redo 堆疊。
+- 最大深度 50；超過時丟棄最舊快照。
+- 拖曳移動／縮放僅在放開且實際移動（超過門檻）時記錄一次；模糊移動／縮放將新位置、尺寸與重新產生的影像合併成單次 `UpdateAnnotationOnPage`。
+- `Undo()`／`Redo()` 重建 `Pages` 集合與縮圖檢視模型，保留檔案路徑與縮放比例，並將 `IsDirty = true`。
+- `MarkSaved` 於存檔成功重新載入後清空歷史與 `IsDirty`。
+
+## 10. 匯出與存檔設計
+
+### 10.1 頁面重建
+
+- 依 `IReadOnlyList<PdfPageModel>` 順序建立新 `PdfDocument`。
+- 同一來源檔案只開啟一次（`Dictionary<string, PdfDocument>`），以 `PdfDocumentOpenMode.Import` 匯入頁面。
+- 空白頁新增 A4 頁面；旋轉以 `targetPage.Rotate` 累加；標註以 `XGraphicsPdfPageOptions.Append` 附加於頁面內容之上。
+- 若來源文件在儲存期間被其他程式修改，儲存以開啟當下內容為準。
+
+### 10.2 原子寫入
+
+- 暫存檔名：`.{輸出檔名}.{GUID:N}.tmp`（合併為 `.merge.{GUID:N}.tmp`）。
+- 成功 `Save` 後關閉輸出文件與來源文件，再 `File.Move(tempPath, outputPath, overwrite: true)`。
+- 任何例外：記錄錯誤、嘗試刪除暫存檔（忽略清理失敗）並重新拋出；最後區塊保證釋放所有來源文件。
+
+### 10.3 儲存後狀態
+
+`MainViewModel.SaveDocumentAsync`：
+
+1. 呼叫 `IPdfEditService.SaveDocumentAsync`。
+2. `IPdfRenderService.InvalidateFile(outputPath)` 清除渲染快取。
+3. 重新 `LoadPagesAsync(outputPath)` 取得新的頁面模型。
+4. `document.MarkSaved(outputPath, reloadedPages)`：更新 `FilePath`、重建頁面、清空 Undo/Redo、`IsDirty = false`。
+5. 更新最近檔案清單、顯示 `StatusSaved` 訊息；UI 清除選取並重建頁面容器。
+
+## 11. 視窗狀態與設定保存設計
+
+- **還原**：若 `WindowX/Y` 有值，先以目標矩形取得 `DisplayArea`（找不到時退回主要螢幕），將寬高夾限於工作區大小，再將 X/Y 夾限於工作區內可顯示範圍；若無位置則於主要螢幕工作區置中。`IsMaximized` 為 true 時在還原尺寸後呼叫 `Maximize()`。
+- **擷取**：關閉時若視窗為 `Restored` 狀態才記錄位置與尺寸（避免最大化時記錄最大化尺寸）；`IsMaximized` 一律記錄目前簡報器狀態。
+- **儲存時機**：設定對話框關閉後、視窗關閉完成所有未儲存確認後；`AppWindow_Closing` 在有未儲存文件時先 `args.Cancel = true`，逐一確認後再關閉並儲存設定。
+- **最小尺寸**：`MinWindowWidth = 960`、`MinWindowHeight = 640`（還原與擷取時皆套用）。
+
+## 12. 錯誤處理與日誌設計
+
+- 服務與 UI 事件處理以 `try/catch` 捕捉例外並透過 `ILogger<T>` 記錄；日誌僅在 `DEBUG` 加入 `Debug` 提供者，正式版不輸出主控台。
+- 使用者可見錯誤透過 `MainViewModel.ShowError` 顯示於 `InfoBar`（`Severity = Error`），成功訊息以 `InfoBarSeverity.Success` 顯示。
+- 可預期的無效操作（例如無法刪除最後一頁、無效圖片、空白頁模糊）以友善訊息提示，不拋出未處理例外。
+- 資源字串讀取失敗退回 key 本身，設定檔讀寫失敗退回預設值或記錄錯誤，避免應用程式因非致命錯誤中止。
+
+## 13. 測試設計
+
+| 面向 | 測試重點 |
+| --- | --- |
+| 版面計算 | 字級縮放比例與 8／72 邊界、長文字換行後字級縮小、粗體高度、圖片等比例置中與無效尺寸退回。 |
+| 文件工作流程 | 旋轉累加與正規化、插入空白頁、刪除頁面、頁面排序、Undo/Redo、標註新增／更新／刪除後歷史狀態。 |
+| PDF 輸出 | 儲存、合併、匯出單頁可重新開啟且頁數正確；Phase 2 標註（畫筆、矩形、橢圓、圖片、浮水印、頁碼）寫入有效 PDF；模糊標註寫入有效 PDF。 |
+| 設定 | 儲存與載入保留視窗狀態、主題與側邊欄設定。 |
+| 主題／樣式 | 16 色唯一且格式有效、各工具與標註種類的樣式列旗標矩陣、選取標註覆寫目前工具模式。 |
+| 模糊與座標 | 0／90／180／270 度視覺↔來源座標往返、90 度軸交換、均勻影像不變、脈衝對稱擴散、像素旋轉維度與內容、模糊標註深層複製保留位元組。 |
+| 色碼 | 8 碼 ARGB、6 碼 RGB、無效輸入退回預設。 |
+
+執行方式與測試專案設定見 [ARCHITECTURE.md](ARCHITECTURE.md)。
+
+## 14. 設計取捨與已知限制
+
+| 主題 | 決策與取捨 |
+| --- | --- |
+| 渲染引擎 | Phase 1 採 `Windows.Data.Pdf`，零原生依賴且 Windows 11 內建；代價是無原生文字選取／搜尋，且無法直接操作 PDF 文字串流。已以 `IPdfRenderService` 保留替換 PDFium 的擴充點。 |
+| 標註儲存 | 採非破壞性記憶體模型 + 儲存時扁平化寫入頁面內容。可保留原始 PDF 不動直到使用者儲存，但重新開啟後標註不再可個別編輯。 |
+| 高斯模糊 | 直接修改 PDF 內容串流不可行，改以渲染頁面 → 裁切 → 模糊 → PNG 覆蓋。代價是模糊區塊為點陣影像，且取自原始 PDF 頁面內容；同工作階段中先畫在模糊範圍下的其他標註會被覆蓋，之後在該範圍新增的標註則顯示於模糊層之上。強度固定 6 pt。 |
+| 文字排版 | 使用估算字元寬度與二分搜尋求貼合字級，不依賴實際字型度量；效能佳且可測試，但實際字型寬度可能略有差異。 |
+| 座標模型 | 全部標註使用正規化座標，與縮放及頁面點尺寸解耦；旋轉頁面的模糊影像需額外座標換算與反向旋轉補償。 |
+| 主題套用 | 使用根元素動態資源 + 切換 `RequestedTheme` 觸發 `ThemeResource` 更新；避免為每款主題建立大量資源字典，但每次切換會重設視覺樹主題。 |
+| 檔案關聯 | 不改受保護的 `UserChoice`，改以 HKCU 註冊與引導系統設定；使用者需在 Windows 設定中手動確認預設程式。 |
+| 縮圖 | 先渲染可視頁再非同步渲染縮圖，避免開啟時畫面空白；縮圖在背景完成前可能短暫空白。 |
+| 歷史紀錄 | 以完整文件快照實作 Undo/Redo，實作簡單且可靠；深層複製含圖片的標註會增加記憶體用量，因此歷史深度限制為 50。 |
+| 單一實例 | 尚未實作；雙擊第二份 PDF 會開啟新視窗。未來可以 Mutex／Named Pipe 擴充。 |
+
+## 15. 未來擴充方向
+
+- 高斯模糊強度可調（例如 3／6／12 pt）。
+- 支援畫筆與浮水印的選取再編輯。
+- PDF 原生文字選取、搜尋與複製（替換渲染引擎或加入文字層）。
+- 單一實例與多視窗分頁整合。
+- 表單填寫、頁面裁切／縮放、列印與匯出圖片。
+- 更多語系資源與無障礙（Automation／鍵盤巡覽）強化。
+
+## 16. 相關文件
+
+- [使用指南](USER_GUIDE.md)
+- [系統架構與技術文件](ARCHITECTURE.md)
+- [開發紀錄](DEV_LOG.md)
+- [隱私權政策](PRIVACY.md)
