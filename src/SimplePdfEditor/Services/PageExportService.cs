@@ -118,6 +118,70 @@ public sealed class PageExportService : IPageExportService
         }
     }
 
+    public async Task<IReadOnlyList<byte[]>> RenderPrintPagesAsync(
+        IReadOnlyList<PdfPageModel> pages,
+        uint widthPixels = 1600,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(pages);
+        if (pages.Count == 0)
+        {
+            throw new InvalidOperationException("沒有可列印的頁面。");
+        }
+
+        var tempDir = CreateTempDirectory();
+        var tempPdf = Path.Combine(tempDir, "print.pdf");
+        try
+        {
+            await _pdfEditService.SaveDocumentAsync(
+                pages,
+                tempPdf,
+                cancellationToken,
+                flattenAnnotations: true).ConfigureAwait(false);
+
+            var rendered = new List<byte[]>(pages.Count);
+            for (var i = 0; i < pages.Count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var pngBytes = await _pdfRenderService.RenderPageAsync(
+                    tempPdf,
+                    i,
+                    widthPixels,
+                    cancellationToken).ConfigureAwait(false);
+                if (pngBytes is { Length: > 0 })
+                {
+                    rendered.Add(pngBytes);
+                }
+            }
+
+            if (rendered.Count == 0)
+            {
+                throw new InvalidOperationException("無法產生列印頁面影像。");
+            }
+
+            return rendered;
+        }
+        finally
+        {
+            _pdfRenderService.InvalidateFile(tempPdf);
+            TryDeleteDirectory(tempDir);
+        }
+    }
+
+    public void CleanupStaleTempDirectories()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "SimplePdfEditor");
+        if (!Directory.Exists(root))
+        {
+            return;
+        }
+
+        foreach (var dir in Directory.EnumerateDirectories(root))
+        {
+            TryDeleteDirectory(dir);
+        }
+    }
+
     private static async Task<byte[]> ConvertPngToJpegAsync(byte[] pngBytes, CancellationToken cancellationToken)
     {
         using var inputStream = new InMemoryRandomAccessStream();

@@ -15,10 +15,14 @@ public sealed class PdfSharpEditService : IPdfEditService
     private static bool _fontResolverInitialized;
 
     private readonly ILogger<PdfSharpEditService> _logger;
+    private readonly IPdfPasswordStore? _passwordStore;
 
-    public PdfSharpEditService(ILogger<PdfSharpEditService> logger)
+    public PdfSharpEditService(
+        ILogger<PdfSharpEditService> logger,
+        IPdfPasswordStore? passwordStore = null)
     {
         _logger = logger;
+        _passwordStore = passwordStore;
         EnsureFontResolver();
     }
 
@@ -30,7 +34,7 @@ public sealed class PdfSharpEditService : IPdfEditService
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            using var document = PdfReader.Open(filePath, PdfDocumentOpenMode.Import);
+            using var document = OpenForImport(filePath);
             var pages = new List<PdfPageModel>(document.PageCount);
 
             for (var i = 0; i < document.PageCount; i++)
@@ -101,7 +105,7 @@ public sealed class PdfSharpEditService : IPdfEditService
                             var sourcePath = pageModel.SourceFilePath!;
                             if (!openedSources.TryGetValue(sourcePath, out var sourceDoc))
                             {
-                                sourceDoc = PdfReader.Open(sourcePath, PdfDocumentOpenMode.Import);
+                                sourceDoc = OpenForImport(sourcePath);
                                 openedSources[sourcePath] = sourceDoc;
                             }
 
@@ -117,6 +121,11 @@ public sealed class PdfSharpEditService : IPdfEditService
                         {
                             DrawAnnotations(targetPage, pageModel);
                         }
+                    }
+
+                    if (!flattenAnnotations && pages.Any(p => p.Annotations.Count > 0))
+                    {
+                        EmbedEditableAnnotations(outputDocument, pages);
                     }
 
                     outputDocument.Save(tempPath);
@@ -179,7 +188,7 @@ public sealed class PdfSharpEditService : IPdfEditService
                     foreach (var inputPath in inputFilePaths)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        using var sourceDoc = PdfReader.Open(inputPath, PdfDocumentOpenMode.Import);
+                        using var sourceDoc = OpenForImport(inputPath);
                         for (var i = 0; i < sourceDoc.PageCount; i++)
                         {
                             outputDocument.AddPage(sourceDoc.Pages[i]);
@@ -212,162 +221,308 @@ public sealed class PdfSharpEditService : IPdfEditService
     private static void DrawAnnotations(PdfPage page, PdfPageModel pageModel)
     {
         using var gfx = XGraphics.FromPdfPage(page, XGraphicsPdfPageOptions.Append);
-        var pageWidth = page.Width.Point;
-        var pageHeight = page.Height.Point;
+        var rawWidth = page.Width.Point;
+        var rawHeight = page.Height.Point;
+        var rotation = MosaicRegionHelper.NormalizeDegrees(pageModel.RotationDegrees);
+        var pageWidth = rotation is 90 or 270 ? rawHeight : rawWidth;
+        var pageHeight = rotation is 90 or 270 ? rawWidth : rawHeight;
 
-        foreach (var annotation in pageModel.Annotations)
+        var rootState = gfx.Save();
+        try
         {
-            var x = annotation.NormalizedX * pageWidth;
-            var y = annotation.NormalizedY * pageHeight;
-            var w = Math.Max(8.0, annotation.NormalizedWidth * pageWidth);
-            var h = Math.Max(8.0, annotation.NormalizedHeight * pageHeight);
-            var rect = new XRect(x, y, w, h);
-            var (a, r, g, b) = ColorHexHelper.ParseArgb(annotation.ColorHex);
-            var effectiveAlpha = (int)Math.Clamp(Math.Round(a * annotation.Opacity), 0, 255);
-            var xColor = XColor.FromArgb(effectiveAlpha, r, g, b);
-            var thickness = Math.Clamp(annotation.StrokeThickness, 0.5, 24.0);
+            ApplyVisualSpaceTransform(gfx, rawWidth, rawHeight, rotation);
 
-            switch (annotation.Kind)
+            foreach (var annotation in pageModel.Annotations)
             {
-                case AnnotationKind.Whiteout:
-                    gfx.DrawRectangle(XBrushes.White, rect);
-                    break;
+                var x = annotation.NormalizedX * pageWidth;
+                var y = annotation.NormalizedY * pageHeight;
+                var w = Math.Max(8.0, annotation.NormalizedWidth * pageWidth);
+                var h = Math.Max(8.0, annotation.NormalizedHeight * pageHeight);
+                var rect = new XRect(x, y, w, h);
+                var (a, r, g, b) = ColorHexHelper.ParseArgb(annotation.ColorHex);
+                var effectiveAlpha = (int)Math.Clamp(Math.Round(a * annotation.Opacity), 0, 255);
+                var xColor = XColor.FromArgb(effectiveAlpha, r, g, b);
+                var thickness = Math.Clamp(annotation.StrokeThickness, 0.5, 24.0);
 
-                case AnnotationKind.Highlight:
-                    var highlightColor = XColor.FromArgb(110, r, g, b);
-                    gfx.DrawRectangle(new XSolidBrush(highlightColor), rect);
-                    break;
+                switch (annotation.Kind)
+                {
+                    case AnnotationKind.Whiteout:
+                        gfx.DrawRectangle(XBrushes.White, rect);
+                        break;
 
-                case AnnotationKind.Text:
-                    if (!string.IsNullOrWhiteSpace(annotation.Text))
-                    {
-                        var font = new XFont(
-                            WindowsFontResolver.DefaultFontFamily,
-                            Math.Clamp(annotation.FontSize, 8.0, 72.0),
-                            annotation.IsBold ? XFontStyleEx.Bold : XFontStyleEx.Regular);
-                        gfx.DrawString(
-                            annotation.Text,
-                            font,
-                            new XSolidBrush(xColor),
-                            new XPoint(x, y + font.Size));
-                    }
+                    case AnnotationKind.Highlight:
+                        var highlightColor = XColor.FromArgb(110, r, g, b);
+                        gfx.DrawRectangle(new XSolidBrush(highlightColor), rect);
+                        break;
 
-                    break;
-
-                case AnnotationKind.Rectangle:
-                    var rectPen = new XPen(xColor, thickness);
-                    gfx.DrawRectangle(rectPen, rect);
-                    break;
-
-                case AnnotationKind.Ellipse:
-                    var ellipsePen = new XPen(xColor, thickness);
-                    gfx.DrawEllipse(ellipsePen, rect);
-                    break;
-
-                case AnnotationKind.Mosaic:
-                    if (annotation.ImageBytes is { Length: > 0 })
-                    {
-                        var sourceRect = MosaicRegionHelper.ToSourceRect(
-                            annotation.NormalizedX,
-                            annotation.NormalizedY,
-                            annotation.NormalizedWidth,
-                            annotation.NormalizedHeight,
-                            pageModel.RotationDegrees);
-                        var mosaicRect = new XRect(
-                            sourceRect.X * pageWidth,
-                            sourceRect.Y * pageHeight,
-                            Math.Max(8.0, sourceRect.Width * pageWidth),
-                            Math.Max(8.0, sourceRect.Height * pageHeight));
-                        using var mosaicStream = new MemoryStream(annotation.ImageBytes, writable: false);
-                        using var mosaicImage = XImage.FromStream(mosaicStream);
-                        var mosaicRotation = MosaicRegionHelper.NormalizeDegrees(pageModel.RotationDegrees);
-                        if (mosaicRotation == 0)
+                    case AnnotationKind.Text:
+                        if (!string.IsNullOrWhiteSpace(annotation.Text))
                         {
-                            gfx.DrawImage(mosaicImage, mosaicRect);
+                            var font = new XFont(
+                                WindowsFontResolver.DefaultFontFamily,
+                                Math.Clamp(annotation.FontSize, 8.0, 72.0),
+                                annotation.IsBold ? XFontStyleEx.Bold : XFontStyleEx.Regular);
+                            DrawWrappedText(gfx, annotation.Text, font, new XSolidBrush(xColor), rect);
                         }
-                        else
+
+                        break;
+
+                    case AnnotationKind.Rectangle:
+                        var rectPen = new XPen(xColor, thickness);
+                        gfx.DrawRectangle(rectPen, rect);
+                        break;
+
+                    case AnnotationKind.Ellipse:
+                        var ellipsePen = new XPen(xColor, thickness);
+                        gfx.DrawEllipse(ellipsePen, rect);
+                        break;
+
+                    case AnnotationKind.Mosaic:
+                        if (annotation.ImageBytes is { Length: > 0 })
                         {
-                            var state = gfx.Save();
-                            try
-                            {
-                                var centerX = mosaicRect.X + (mosaicRect.Width / 2.0);
-                                var centerY = mosaicRect.Y + (mosaicRect.Height / 2.0);
-                                var preRotationWidth = mosaicRotation is 90 or 270 ? mosaicRect.Height : mosaicRect.Width;
-                                var preRotationHeight = mosaicRotation is 90 or 270 ? mosaicRect.Width : mosaicRect.Height;
-                                gfx.TranslateTransform(centerX, centerY);
-                                gfx.RotateTransform(-mosaicRotation);
-                                gfx.DrawImage(
-                                    mosaicImage,
-                                    new XRect(
-                                        -preRotationWidth / 2.0,
-                                        -preRotationHeight / 2.0,
-                                        preRotationWidth,
-                                        preRotationHeight));
-                            }
-                            finally
-                            {
-                                gfx.Restore(state);
-                            }
+                            using var mosaicStream = new MemoryStream(annotation.ImageBytes, writable: false);
+                            using var mosaicImage = XImage.FromStream(mosaicStream);
+                            gfx.DrawImage(mosaicImage, rect);
                         }
-                    }
 
-                    break;
+                        break;
 
-                case AnnotationKind.Ink:
-                    if (annotation.StrokePoints.Count >= 2)
-                    {
-                        var inkPen = new XPen(xColor, thickness)
+                    case AnnotationKind.Ink:
+                        if (annotation.StrokePoints.Count >= 2)
                         {
-                            LineCap = XLineCap.Round,
-                            LineJoin = XLineJoin.Round
-                        };
-                        var pts = annotation.StrokePoints
-                            .Select(p => new XPoint(p.X * pageWidth, p.Y * pageHeight))
-                            .ToArray();
-                        gfx.DrawLines(inkPen, pts);
-                    }
+                            var inkPen = new XPen(xColor, thickness)
+                            {
+                                LineCap = XLineCap.Round,
+                                LineJoin = XLineJoin.Round
+                            };
+                            var pts = annotation.StrokePoints
+                                .Select(p => new XPoint(p.X * pageWidth, p.Y * pageHeight))
+                                .ToArray();
+                            gfx.DrawLines(inkPen, pts);
+                        }
 
-                    break;
+                        break;
 
-                case AnnotationKind.Image:
-                    if (annotation.ImageBytes is { Length: > 0 })
-                    {
-                        using var imageStream = new MemoryStream(annotation.ImageBytes, writable: false);
-                        using var xImage = XImage.FromStream(imageStream);
-                        gfx.DrawImage(xImage, rect);
-                    }
-
-                    break;
-
-                case AnnotationKind.Watermark:
-                    if (!string.IsNullOrWhiteSpace(annotation.Text))
-                    {
-                        var state = gfx.Save();
-                        try
+                    case AnnotationKind.Image:
+                        if (annotation.ImageBytes is { Length: > 0 })
                         {
+                            using var imageStream = new MemoryStream(annotation.ImageBytes, writable: false);
+                            using var xImage = XImage.FromStream(imageStream);
+                            gfx.DrawImage(xImage, rect);
+                        }
+
+                        break;
+
+                    case AnnotationKind.Watermark:
+                        if (!string.IsNullOrWhiteSpace(annotation.Text))
+                        {
+                            var wmFontSize = WatermarkLayoutHelper.ClampFontSize(annotation.FontSize);
                             var wmFont = new XFont(
                                 WindowsFontResolver.DefaultFontFamily,
-                                Math.Clamp(annotation.FontSize, 16.0, 96.0),
+                                wmFontSize,
                                 annotation.IsBold ? XFontStyleEx.Bold : XFontStyleEx.Regular);
-                            var wmBrush = new XSolidBrush(XColor.FromArgb(72, r, g, b));
-                            gfx.TranslateTransform(pageWidth / 2.0, pageHeight / 2.0);
-                            gfx.RotateTransform(-35.0);
-                            gfx.DrawString(
-                                annotation.Text,
-                                wmFont,
-                                wmBrush,
-                                new XRect(-pageWidth / 2.0, -60, pageWidth, 120),
-                                XStringFormats.Center);
-                        }
-                        finally
-                        {
-                            gfx.Restore(state);
-                        }
-                    }
+                            var wmOpacity = WatermarkLayoutHelper.ClampOpacity(annotation.Opacity);
+                            var wmAlpha = (int)Math.Clamp(Math.Round(a * wmOpacity), 1, 255);
+                            var wmBrush = new XSolidBrush(XColor.FromArgb(wmAlpha, r, g, b));
+                            var wmAngle = WatermarkLayoutHelper.ClampRotation(annotation.RotationDegrees);
 
-                    break;
+                            if (annotation.IsTiled)
+                            {
+                                var tileCenters = WatermarkLayoutHelper.CalculateTileCenters(
+                                    pageWidth,
+                                    pageHeight,
+                                    annotation.Text,
+                                    wmFontSize,
+                                    annotation.IsBold);
+                                var clipState = gfx.Save();
+                                try
+                                {
+                                    gfx.IntersectClip(new XRect(0, 0, pageWidth, pageHeight));
+                                    var tileDrawHeight = Math.Max(60.0, wmFontSize * 2.0);
+                                    foreach (var center in tileCenters)
+                                    {
+                                        var tileState = gfx.Save();
+                                        try
+                                        {
+                                            gfx.TranslateTransform(center.X * pageWidth, center.Y * pageHeight);
+                                            gfx.RotateTransform(wmAngle);
+                                            gfx.DrawString(
+                                                annotation.Text,
+                                                wmFont,
+                                                wmBrush,
+                                                new XRect(-pageWidth / 2.0, -tileDrawHeight / 2.0, pageWidth, tileDrawHeight),
+                                                XStringFormats.Center);
+                                        }
+                                        finally
+                                        {
+                                            gfx.Restore(tileState);
+                                        }
+                                    }
+                                }
+                                finally
+                                {
+                                    gfx.Restore(clipState);
+                                }
+                            }
+                            else
+                            {
+                                var state = gfx.Save();
+                                try
+                                {
+                                    var centerX = rect.X + (rect.Width / 2.0);
+                                    var centerY = rect.Y + (rect.Height / 2.0);
+                                    var drawWidth = Math.Max(rect.Width, pageWidth);
+                                    var drawHeight = Math.Max(rect.Height, wmFontSize * 2.0);
+                                    gfx.TranslateTransform(centerX, centerY);
+                                    gfx.RotateTransform(wmAngle);
+                                    gfx.DrawString(
+                                        annotation.Text,
+                                        wmFont,
+                                        wmBrush,
+                                        new XRect(-drawWidth / 2.0, -drawHeight / 2.0, drawWidth, drawHeight),
+                                        XStringFormats.Center);
+                                }
+                                finally
+                                {
+                                    gfx.Restore(state);
+                                }
+                            }
+                        }
+
+                        break;
+                }
             }
         }
+        finally
+        {
+            gfx.Restore(rootState);
+        }
+    }
+
+    private static void ApplyVisualSpaceTransform(XGraphics gfx, double rawWidth, double rawHeight, int rotation)
+    {
+        switch (rotation)
+        {
+            case 90:
+                gfx.TranslateTransform(0, rawHeight);
+                gfx.RotateTransform(-90);
+                break;
+
+            case 180:
+                gfx.TranslateTransform(rawWidth, rawHeight);
+                gfx.RotateTransform(-180);
+                break;
+
+            case 270:
+                gfx.TranslateTransform(rawWidth, 0);
+                gfx.RotateTransform(90);
+                break;
+        }
+    }
+
+    private static void DrawWrappedText(XGraphics gfx, string text, XFont font, XBrush brush, XRect rect)
+    {
+        var maxWidth = Math.Max(1.0, rect.Width - AnnotationLayoutHelper.TextContentInset);
+        var lines = WrapTextLines(gfx, text, font, maxWidth);
+        if (lines.Count == 0)
+        {
+            return;
+        }
+
+        var lineHeight = font.Size * AnnotationLayoutHelper.TextLineHeightFactor;
+        var totalHeight = lines.Count * lineHeight;
+        var startY = rect.Y + Math.Max(0.0, (rect.Height - totalHeight) / 2.0);
+
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var lineRect = new XRect(rect.X, startY + (i * lineHeight), rect.Width, lineHeight);
+            gfx.DrawString(lines[i], font, brush, lineRect, XStringFormats.TopLeft);
+        }
+    }
+
+    private static void EmbedEditableAnnotations(PdfDocument outputDocument, IReadOnlyList<PdfPageModel> pages)
+    {
+        var payload = AnnotationStore.SerializeEmbeddedPayload(pages);
+        var streamDict = new PdfDictionary(outputDocument);
+        streamDict.CreateStream(payload);
+        outputDocument.Internals.AddObject(streamDict);
+        outputDocument.Internals.Catalog.Elements[AnnotationStore.EmbeddedCatalogKey] = streamDict.Reference;
+    }
+
+    private static List<string> WrapTextLines(XGraphics gfx, string text, XFont font, double maxWidth)
+    {
+        var lines = new List<string>();
+        var normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        var paragraphs = normalized.Split('\n');
+
+        foreach (var paragraph in paragraphs)
+        {
+            if (paragraph.Length == 0)
+            {
+                lines.Add(string.Empty);
+                continue;
+            }
+
+            var start = 0;
+            while (start < paragraph.Length)
+            {
+                var remaining = paragraph.Length - start;
+                if (gfx.MeasureString(paragraph.Substring(start, remaining), font).Width <= maxWidth)
+                {
+                    lines.Add(paragraph[start..]);
+                    break;
+                }
+
+                // 二分搜尋單行可容納的最大字元數，將複雜度從 O(n^2) 降至 O(n log k)
+                var low = 1;
+                var high = remaining;
+                var best = 1;
+                while (low <= high)
+                {
+                    var mid = low + ((high - low) / 2);
+                    var width = gfx.MeasureString(paragraph.Substring(start, mid), font).Width;
+                    if (width <= maxWidth)
+                    {
+                        best = mid;
+                        low = mid + 1;
+                    }
+                    else
+                    {
+                        high = mid - 1;
+                    }
+                }
+
+                lines.Add(paragraph.Substring(start, best));
+                start += best;
+            }
+        }
+
+        return lines;
+    }
+
+    private PdfDocument OpenForImport(string filePath)
+    {
+        var password = _passwordStore?.GetPassword(filePath);
+        try
+        {
+            return string.IsNullOrEmpty(password)
+                ? PdfReader.Open(filePath, PdfDocumentOpenMode.Import)
+                : PdfReader.Open(filePath, password, PdfDocumentOpenMode.Import);
+        }
+        catch (PdfReaderException ex) when (IsPasswordError(ex))
+        {
+            throw new PdfPasswordRequiredException(
+                filePath,
+                isIncorrectPassword: !string.IsNullOrEmpty(password),
+                ex);
+        }
+    }
+
+    private static bool IsPasswordError(PdfReaderException ex)
+    {
+        var message = ex.Message;
+        return message.Contains("password", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("encrypted", StringComparison.OrdinalIgnoreCase);
     }
 
     private static void EnsureFontResolver()

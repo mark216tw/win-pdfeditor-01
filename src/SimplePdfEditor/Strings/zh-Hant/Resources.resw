@@ -131,7 +131,15 @@
   <data name="StyleBarBoldToggle.Content" xml:space="preserve"><value>B</value></data>
   <data name="StyleBarBoldToggle.ToolTipService.ToolTip" xml:space="preserve"><value>粗體</value></data>
   <data name="StyleBarStrokeLabel.Text" xml:space="preserve"><value>線寬：</value></data>
+  <data name="StyleBarMosaicLabel.Text" xml:space="preserve"><value>強度：</value></data>
+  <data name="MosaicIntensityFine" xml:space="preserve"><value>極細</value></data>
+  <data name="MosaicIntensitySmall" xml:space="preserve"><value>細</value></data>
+  <data name="MosaicIntensityMedium" xml:space="preserve"><value>標準</value></data>
+  <data name="MosaicIntensityLarge" xml:space="preserve"><value>中粗</value></data>
+  <data name="MosaicIntensityCoarse" xml:space="preserve"><value>粗</value></data>
+  <data name="MosaicIntensityExtraCoarse" xml:space="preserve"><value>極粗</value></data>
   <data name="StyleBarEditTextButton.Content" xml:space="preserve"><value>編輯文字</value></data>
+  <data name="StyleBarEditWatermarkButton.Content" xml:space="preserve"><value>編輯浮水印</value></data>
   <data name="StyleBarReplaceImageButton.Content" xml:space="preserve"><value>更換圖片</value></data>
   <data name="ToolbarZoomOut.ToolTipService.ToolTip" xml:space="preserve"><value>縮小 (Ctrl+-)</value></data>
   <data name="ToolbarZoomIn.ToolTipService.ToolTip" xml:space="preserve"><value>放大 (Ctrl++)</value></data>
@@ -142,8 +150,10 @@
   <data name="PageJumpItemFormat" xml:space="preserve"><value>第 {0} 頁</value></data>
   <data name="ViewModeSwitchToPageBrowser" xml:space="preserve"><value>切換至頁面瀏覽</value></data>
   <data name="ViewModeSwitchToStandard" xml:space="preserve"><value>切換至標準檢視</value></data>
+  <data name="ZoomFitWidthLabel" xml:space="preserve"><value>符合寬度</value></data>
+  <data name="ZoomResetLabel" xml:space="preserve"><value>重設縮放 (100%)</value></data>
   <data name="PageBrowserHeader.Text" xml:space="preserve"><value>頁面瀏覽</value></data>
-  <data name="PageBrowserHint.Text" xml:space="preserve"><value>拖曳頁面縮圖可調整順序；雙擊頁面縮圖即可回到標準檢視並開啟該頁</value></data>
+  <data name="PageBrowserHint.Text" xml:space="preserve"><value>拖曳頁面縮圖可調整順序；Ctrl+滾輪或使用右下角縮放按鈕可調整頁面大小；雙擊頁面縮圖即可回到標準檢視並開啟該頁</value></data>
 
   <!-- 空狀態與側邊欄 -->
   <data name="EmptyTitle.Text" xml:space="preserve"><value>歡迎使用簡單PDF編輯器</value></data>
@@ -180,6 +190,8 @@
   <data name="DialogEditTextTitle" xml:space="preserve"><value>編輯文字方塊</value></data>
   <data name="DialogPickImageTitle" xml:space="preserve"><value>選擇圖片或電子簽名</value></data>
   <data name="AnnotationMenuEditText" xml:space="preserve"><value>編輯文字...</value></data>
+  <data name="AnnotationMenuEditWatermark" xml:space="preserve"><value>編輯浮水印...</value></data>
+  <data name="AnnotationMenuDeleteWatermarkGroup" xml:space="preserve"><value>刪除全部頁面的同組浮水印</value></data>
   <data name="AnnotationMenuReplaceImage" xml:space="preserve"><value>更換圖片...</value></data>
   <data name="AnnotationMenuDelete" xml:space="preserve"><value>刪除標註</value></data>
   <data name="DialogAddTextPlaceholder" xml:space="preserve"><value>請輸入要新增的文字內容...</value></data>
@@ -195,9 +207,29 @@
   <data name="InfoMosaicBlankPage" xml:space="preserve"><value>空白頁沒有可套用馬賽克的內容。</value></data>
   <data name="DragDrawHintText" xml:space="preserve"><value>在頁面空白處按住左鍵拖曳即可繪製；點擊既有標註可選取、移動或縮放</value></data>
   <data name="DialogWatermarkTitle" xml:space="preserve"><value>加入浮水印</value></data>
+  <data name="DialogEditWatermarkTitle" xml:space="preserve"><value>編輯浮水印</value></data>
   <data name="DialogWatermarkPlaceholder" xml:space="preserve"><value>例如：機密文件 / 僅供內部參考</value></data>
+  <data name="DialogWatermarkTextLabel" xml:space="preserve"><value>浮水印文字</value></data>
+  <data name="DialogWatermarkFontSizeLabel" xml:space="preserve"><value>字體大小</value></data>
+  <data name="DialogWatermarkBoldLabel" xml:space="preserve"><value>粗體字型</value></data>
+  <data name="DialogWatermarkColorLabel" xml:space="preserve"><value>顏色</value></data>
+  <data name="DialogWatermarkOpacityLabel" xml:space="preserve"><value>不透明度</value></data>
+  <data name="DialogWatermarkRotationLabel" xml:space="preserve"><value>旋轉角度</value></data>
+  <data name="DialogWatermarkTiledLabel" xml:space="preserve"><value>全頁平鋪重複</value></data>
+  <data name="DialogWatermarkPositionLabel" xml:space="preserve"><value>位置</value></data>
+  <data name="WatermarkPositionKeepCurrent" xml:space="preserve"><value>維持目前位置</value></data>
+  <data name="WatermarkPositionCenter" xml:space="preserve"><value>頁面中央</value></data>
+  <data name="WatermarkPositionTopCenter" xml:space="preserve"><value>上方置中</value></data>
+  <data name="WatermarkPositionBottomCenter" xml:space="preserve"><value>下方置中</value></data>
+  <data name="WatermarkPositionTopLeft" xml:space="preserve"><value>左上角</value></data>
+  <data name="WatermarkPositionTopRight" xml:space="preserve"><value>右上角</value></data>
+  <data name="WatermarkPositionBottomLeft" xml:space="preserve"><value>左下角</value></data>
+  <data name="WatermarkPositionBottomRight" xml:space="preserve"><value>右下角</value></data>
   <data name="DialogWatermarkApplyAll" xml:space="preserve"><value>套用至全部頁面</value></data>
+  <data name="DialogWatermarkApplyGroupFormat" xml:space="preserve"><value>同步更新全部頁面的同組浮水印（共 {0} 頁）</value></data>
   <data name="StatusWatermarkAdded" xml:space="preserve"><value>已加入浮水印</value></data>
+  <data name="StatusWatermarkUpdated" xml:space="preserve"><value>已更新浮水印</value></data>
+  <data name="StatusWatermarkGroupDeleted" xml:space="preserve"><value>已刪除全部頁面的同組浮水印</value></data>
   <data name="StatusPageNumbersAdded" xml:space="preserve"><value>已於全部頁面加入頁碼</value></data>
   <data name="DialogSettingsTitle" xml:space="preserve"><value>偏好設定</value></data>
   <data name="SettingsFileAssocHeader" xml:space="preserve"><value>PDF 檔案關聯（.pdf）</value></data>
@@ -242,4 +274,18 @@
   <data name="ThumbnailMenuDelete" xml:space="preserve"><value>刪除選取頁面</value></data>
   <data name="SettingsPreserveEditableLabel" xml:space="preserve"><value>儲存時保留可編輯標註</value></data>
   <data name="SettingsPreserveEditableDescription" xml:space="preserve"><value>開啟時會另外儲存一份 .annotations.json 旁檔，重新開啟 PDF 後仍可選取、移動與修改標註。關閉時會將標註扁平化寫入 PDF（無法再編輯標註，但只需單一檔案）。</value></data>
+
+  <!-- 密碼保護 PDF、標註複製貼上、文字選取與分享提示 -->
+  <data name="DialogPasswordTitle" xml:space="preserve"><value>需要密碼</value></data>
+  <data name="DialogPasswordPrompt" xml:space="preserve"><value>「{0}」受密碼保護，請輸入開啟密碼：</value></data>
+  <data name="DialogPasswordIncorrectPrompt" xml:space="preserve"><value>密碼不正確，請重新輸入「{0}」的開啟密碼：</value></data>
+  <data name="DialogPasswordPlaceholder" xml:space="preserve"><value>請輸入 PDF 密碼</value></data>
+  <data name="DialogPasswordUnlockButton" xml:space="preserve"><value>解鎖開啟</value></data>
+  <data name="StatusSavedEditableShareHint" xml:space="preserve"><value>已儲存可編輯模式（標註存於 .annotations.json）。分享給他人前請使用「檔案 → 匯出扁平化 PDF」</value></data>
+  <data name="StatusAnnotationCopied" xml:space="preserve"><value>已複製選取的標註（Ctrl+V 可貼上）</value></data>
+  <data name="StatusAnnotationPasted" xml:space="preserve"><value>已貼上標註</value></data>
+  <data name="StatusCopiedSelectedText" xml:space="preserve"><value>已複製選取的文字</value></data>
+  <data name="InfoNoSelectedText" xml:space="preserve"><value>選取範圍內沒有可複製的文字。</value></data>
+  <data name="MenuEditCopyAnnotation.Text" xml:space="preserve"><value>複製標註</value></data>
+  <data name="MenuEditPasteAnnotation.Text" xml:space="preserve"><value>貼上標註</value></data>
 </root>

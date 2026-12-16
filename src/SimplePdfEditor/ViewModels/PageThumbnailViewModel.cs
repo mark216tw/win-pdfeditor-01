@@ -1,6 +1,6 @@
 using Com.Mark.SimplePdfEditor.Models;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Media;
 
 namespace Com.Mark.SimplePdfEditor.ViewModels;
 
@@ -19,7 +19,17 @@ public sealed partial class PageThumbnailViewModel : ObservableObject
     public partial int PageNumber { get; set; }
 
     [ObservableProperty]
-    public partial BitmapImage? ThumbnailImage { get; set; }
+    public partial ImageSource? ThumbnailImage { get; set; }
+
+    public uint RenderedThumbnailWidth { get; set; }
+
+    partial void OnThumbnailImageChanged(ImageSource? value)
+    {
+        if (value is null)
+        {
+            RenderedThumbnailWidth = 0;
+        }
+    }
 
     public int RotationDegrees => Model.RotationDegrees;
 

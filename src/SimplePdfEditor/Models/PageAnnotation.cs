@@ -1,3 +1,5 @@
+using Com.Mark.SimplePdfEditor.Helpers;
+
 namespace Com.Mark.SimplePdfEditor.Models;
 
 public sealed class PageAnnotation
@@ -34,6 +36,18 @@ public sealed class PageAnnotation
     /// <summary>透明度（0.0 ~ 1.0）。</summary>
     public double Opacity { get; set; } = 1.0;
 
+    /// <summary>旋轉角度（度，主要用於浮水印）。</summary>
+    public double RotationDegrees { get; set; } = WatermarkLayoutHelper.DefaultRotationDegrees;
+
+    /// <summary>是否全頁平鋪重複（主要用於浮水印）。</summary>
+    public bool IsTiled { get; set; }
+
+    /// <summary>跨頁批次標註群組識別碼（例如套用至全部頁面的浮水印）。</summary>
+    public Guid? GroupId { get; set; }
+
+    /// <summary>馬賽克方格大小（Point，越大方格越粗）。</summary>
+    public double MosaicBlockSize { get; set; } = MosaicHelper.DefaultBlockSizePoints;
+
     /// <summary>手繪畫筆路徑點（標準化座標 0.0 ~ 1.0）。</summary>
     public List<NormalizedPoint> StrokePoints { get; init; } = [];
 
@@ -56,8 +70,12 @@ public sealed class PageAnnotation
             ColorHex = ColorHex,
             StrokeThickness = StrokeThickness,
             Opacity = Opacity,
+            RotationDegrees = RotationDegrees,
+            IsTiled = IsTiled,
+            GroupId = GroupId,
+            MosaicBlockSize = MosaicBlockSize,
             StrokePoints = [.. StrokePoints],
-            ImageBytes = ImageBytes is null ? null : [.. ImageBytes]
+            ImageBytes = ImageBytes
         };
     }
 }

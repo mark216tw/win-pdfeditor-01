@@ -1,14 +1,14 @@
 # 系統架構與技術文件（ARCHITECTURE）
 
-本文件說明「簡單PDF編輯器（SimplePdfEditor）」的技術架構、分層職責、核心服務、資料流、執行緒模型、建置設定與測試策略。版本對應：v1.8.0。
+本文件說明「簡單PDF編輯器（SimplePdfEditor）」的技術架構、分層職責、核心服務、資料流、執行緒模型、建置設定與測試策略。版本對應：v1.14.1。
 
 ## 1. 系統定位與設計原則
 
-- **平台**：Windows 11（Build 22000 以上）、x64，WinUI 3 未封裝桌面模式。
+- **平台**：Windows 11（Build 22000 以上）、x64 與 ARM64，WinUI 3 未封裝桌面模式。
 - **離線優先**：所有 PDF 解析、渲染、編輯與匯出皆於本機完成，無網路功能與遙測。
-- **服務抽象**：渲染（`IPdfRenderService`）、編輯（`IPdfEditService`）、馬賽克（`IPageMosaicService`）、文字擷取搜尋（`IPdfTextService`）、可編輯標註旁檔（`IAnnotationStore`）、頁面匯出／列印（`IPageExportService`）、設定（`ISettingsService`）、檔案關聯（`IFileAssociationService`）與資源（`IResourceService`）皆以介面隔離，便於測試與未來替換實作。
-- **零原生渲染依賴（Phase 1）**：使用 Windows 11 內建 `Windows.Data.Pdf` 渲染頁面；PDF 結構操作與寫入使用 MIT 授權的 PDFsharp 6.2.4；文字層擷取使用 PdfPig 0.1.16。
-- **非破壞性編輯模型**：開啟文件時僅建立頁面模型與標註模型；儲存時可選擇保留可編輯標註（PDF 不含標註外觀＋`.annotations.json` 旁檔）或扁平化將標註繪製寫入 PDF 頁面內容。
+- **服務抽象**：渲染（`IPdfRenderService`）、編輯（`IPdfEditService`）、馬賽克（`IPageMosaicService`）、文字擷取搜尋（`IPdfTextService`）、可編輯標註（`IAnnotationStore`）、頁面匯出／列印（`IPageExportService`）、密碼暫存（`IPdfPasswordStore`）、對話框（`IDialogService`）、設定（`ISettingsService`）、檔案關聯（`IFileAssociationService`）與資源（`IResourceService`）皆以介面隔離，便於測試與未來替換實作。
+- **原生渲染優先、內建降級**：優先使用原生 PDFium（`PdfiumPdfRenderService`／`PdfiumTextService`，套件 `bblanchon.PDFium.Win32`）取得 BGRA 像素與原生文字層；若無法載入原生 DLL 或開檔失敗，自動降級為 Windows 11 內建 `Windows.Data.Pdf`（`WinRtPdfRenderService`）與 PdfPig（`PdfTextService`）。PDF 結構操作與寫入使用 MIT 授權的 PDFsharp 6.2.4。
+- **非破壞性編輯模型**：開啟文件時僅建立頁面模型與標註模型；儲存時可選擇保留可編輯標註（標註以 gzip JSON 內嵌於 PDF Catalog，並相容舊版 `.annotations.json` 旁檔）或扁平化將標註繪製寫入 PDF 頁面內容。
 - **集中式套件管理**：套件版本統一宣告於 `Directory.Packages.props`，共用編譯設定集中於 `Directory.Build.props`。
 
 ## 2. 技術棧與套件
@@ -20,9 +20,11 @@
 | Windows SDK 工具 | Microsoft.Windows.SDK.BuildTools | 10.0.26100.4654 | WinUI 建置工具 |
 | MVVM | CommunityToolkit.Mvvm | 8.4.2 | `ObservableObject`、`partial` 屬性式 `[ObservableProperty]` |
 | 啟動／DI／設定 | Microsoft.Extensions.Hosting | 10.0.5 | 泛型主機、DI、Configuration、Logging |
-| PDF 渲染 | Windows.Data.Pdf（WinRT） | 系統內建 | 頁面點陣渲染 |
+| PDF 渲染（主要） | PDFium（`bblanchon.PDFium.Win32`） | 161.0.8206 | 頁面 BGRA 渲染與 PNG 編碼，x64／ARM64 |
+| PDF 渲染（降級） | Windows.Data.Pdf（WinRT） | 系統內建 | PDFium 不可用時降級頁面點陣渲染 |
 | PDF 結構編輯 | PDFsharp | 6.2.4 | 頁面匯入、合併、旋轉、標註繪製、存檔 |
-| PDF 文字擷取 | PdfPig | 0.1.16 | 文件搜尋、字元邊界與頁面文字複製 |
+| PDF 文字擷取（主要／降級） | PDFium（`PdfiumTextService`）／PdfPig | 161.0.8206／0.1.16 | 文件搜尋、字元邊界與頁面文字複製 |
+| 原生列印 | WinUI 3 `PrintManager`／`PrintDocument` | Windows App SDK | 系統列印預覽與設定對話框 |
 | 單一實例 | Named Mutex／Named Pipe | Windows 內建 | 第二次啟動路徑轉交與前景喚醒 |
 | 密碼學傳遞依賴 | System.Security.Cryptography.Pkcs | 10.0.16 | 集中釘選版本，避免已知安全警告 |
 | 測試 | xUnit / xunit.runner.visualstudio / Microsoft.NET.Test.Sdk / coverlet.collector | 2.9.3 / 3.1.5 / 17.14.2 / 6.0.4 | 單元測試與覆蓋率收集 |
@@ -33,13 +35,19 @@
 flowchart LR
     User[使用者] --> UI[WinUI 3 MainWindow]
     UI --> VM[MainViewModel / DocumentTabViewModel]
-    VM --> Render[IPdfRenderService<br/>WinRtPdfRenderService]
+    VM --> Render[IPdfRenderService<br/>PdfiumPdfRenderService]
+    VM --> Text[IPdfTextService<br/>PdfiumTextService]
     VM --> Edit[IPdfEditService<br/>PdfSharpEditService]
     UI --> Blur[IPageMosaicService<br/>PageMosaicService]
+    VM --> Store[IAnnotationStore<br/>AnnotationStore]
     VM --> Settings[ISettingsService<br/>SettingsService]
     VM --> Assoc[IFileAssociationService<br/>WindowsFileAssociationService]
     VM --> Res[IResourceService<br/>ResourceService]
-    Render --> WinPdf[Windows.Data.Pdf]
+    VM --> Pwd[IPdfPasswordStore<br/>PdfPasswordStore]
+    Render --> PDFium[PDFium 161.0.8206]
+    Render -. 降級 .-> WinPdf[Windows.Data.Pdf]
+    Text --> PDFium
+    Text -. 降級 .-> PdfPig[PdfPig 0.1.16]
     Edit --> PDFsharp[PDFsharp 6.2.4]
     Blur --> Render
     Blur --> WinImg[Windows.Graphics.Imaging]
@@ -123,23 +131,35 @@ src/SimplePdfEditor/
   Models/
     AnnotationKind.cs             # Text/Highlight/Whiteout/Ink/Rectangle/Ellipse/Mosaic/Image/Watermark
     EditorToolMode.cs             # Browse/Text/Highlight/Whiteout/Ink/Rectangle/Ellipse/Mosaic
-    PageAnnotation.cs             # 標註模型（正規化座標與樣式）
+    PageAnnotation.cs             # 標註模型（正規化座標、樣式、浮水印與馬賽克屬性）
     PdfPageModel.cs               # 頁面模型（來源、旋轉、尺寸、標註）
-    DocumentSnapshot.cs           # Undo/Redo 快照
+    DocumentSnapshot.cs           # Undo/Redo 快照（不可變頁級共用）
+    PdfTextCharacter.cs / PdfTextPage.cs / RenderedPageBitmap.cs
+    PdfPasswordRequiredException.cs / WatermarkOptions.cs / WatermarkPosition.cs
     UserSettings.cs               # 使用者設定
     AppOptions.cs                 # 應用程式選項
     NormalizedPoint.cs            # 正規化點
   ViewModels/
-    MainViewModel.cs              # 文件集合、工具模式、樣式選項、InfoBar 狀態
-    DocumentTabViewModel.cs       # 單一文件分頁與 Undo/Redo
+    MainViewModel.cs              # 文件集合、工具模式、樣式選項、InfoBar 狀態、密碼流程
+    DocumentTabViewModel.cs       # 單一文件分頁與 Undo/Redo、浮水印群組
     PageThumbnailViewModel.cs     # 縮圖項目
   Views/
     MainWindow.xaml               # 選單、工具列、TabView、側邊欄、畫布、頁面瀏覽、狀態列
-    MainWindow.xaml.cs            # 頁面容器、虛擬化渲染、互動狀態機、對話框
+    MainWindow.xaml.cs            # 視窗初始化、頁面容器、虛擬化渲染、對話框
+    MainWindow.Rendering.cs       # 渲染管線、縮放錨點、頁面導覽
+    MainWindow.Annotations.cs     # 標註互動、選取、複製貼上、浮水印與馬賽克
+    MainWindow.Search.cs          # 搜尋、框選複製、快捷鍵、馬賽克強度
+    MainWindow.FileOperations.cs  # 開檔、儲存、列印、密碼提示、檔案關聯
+    MainWindow.PageAndSettings.cs # 頁面管理、設定、浮水印對話框、主題
   Services/
-    IPdfRenderService.cs / WinRtPdfRenderService.cs
+    IPdfRenderService.cs / PdfiumPdfRenderService.cs / PdfiumLibrary.cs / PdfiumNative.cs / WinRtPdfRenderService.cs
+    IPdfTextService.cs / PdfiumTextService.cs / PdfTextService.cs
     IPdfEditService.cs / PdfSharpEditService.cs
     IPageMosaicService.cs / PageMosaicService.cs
+    IAnnotationStore.cs / AnnotationStore.cs
+    IPageExportService.cs / PageExportService.cs
+    IPdfPasswordStore.cs / PdfPasswordStore.cs
+    IDialogService.cs / WinUiDialogService.cs
     ISettingsService.cs / SettingsService.cs
     IFileAssociationService.cs / WindowsFileAssociationService.cs
     IResourceService.cs / ResourceService.cs
@@ -148,8 +168,11 @@ src/SimplePdfEditor/
   Helpers/
     AnnotationLayoutHelper.cs     # 字級貼合、圖片置中、文字換行估算
     AnnotationStyleFeatures.cs / AnnotationStyleResolver.cs
+    WatermarkLayoutHelper.cs      # 浮水印字級／透明度／旋轉夾限與平鋪配置
     ColorPalette.cs / PaletteColor.cs / ColorHexHelper.cs
     MosaicRegionHelper.cs / MosaicHelper.cs
+    RenderScaleHelper.cs / PageBrowserZoomHelper.cs / ViewportZoomAnchorCalculator.cs
+    PdfTextSearchHelper.cs / InteractionStateMachine.cs / WinUiPrintHelper.cs
     BitmapHelper.cs
     ThemeManager.cs
     WindowStateHelper.cs
@@ -211,13 +234,21 @@ sequenceDiagram
 | `IResourceService` | `ResourceService` | Singleton |
 | `ISettingsService` | `SettingsService` | Singleton |
 | `IFileAssociationService` | `WindowsFileAssociationService` | Singleton |
-| `IPdfRenderService` | `WinRtPdfRenderService` | Singleton |
+| `IPdfPasswordStore` | `PdfPasswordStore` | Singleton（密碼僅存記憶體） |
+| `PdfiumLibrary` | `PdfiumLibrary` | Singleton |
+| `WinRtPdfRenderService` | `WinRtPdfRenderService` | Singleton（降級用） |
+| `IPdfRenderService` | `PdfiumPdfRenderService` | Singleton |
 | `IPageMosaicService` | `PageMosaicService` | Singleton |
 | `IPdfEditService` | `PdfSharpEditService` | Singleton |
+| `PdfTextService` | `PdfTextService` | Singleton（PdfPig 降級用） |
+| `IPdfTextService` | `PdfiumTextService` | Singleton |
+| `IAnnotationStore` | `AnnotationStore` | Singleton |
+| `IPageExportService` | `PageExportService` | Singleton |
+| `IDialogService` | `WinUiDialogService` | Transient |
 | `MainViewModel` | `MainViewModel` | Singleton |
 | `MainWindow` | `MainWindow` | Transient |
 
-> `WinRtPdfRenderService`、`PageMosaicService` 與 `PdfSharpEditService` 皆為無狀態或執行緒安全設計（快取使用鎖或並行集合），以 Singleton 共用快取。
+> `PdfiumLibrary` 以全域鎖序列化 PDFium 呼叫並以 LRU 快取最多 4 份已載入文件；`PdfiumPdfRenderService`、`PageMosaicService` 與 `PdfSharpEditService` 為執行緒安全或無狀態設計，以 Singleton 共用快取。
 
 ### 5.3 組態（`appsettings.json`）
 
@@ -235,21 +266,28 @@ sequenceDiagram
 }
 ```
 
-`AppOptions` 透過 `IOptions<AppOptions>` 注入 `MainViewModel` 與 `WinRtPdfRenderService`。`RenderCacheCapacity` 會以最小值 8 夾限。
+`AppOptions` 透過 `IOptions<AppOptions>` 注入 `MainViewModel` 與渲染服務。`RenderCacheCapacity` 會以最小值 8 夾限。
 
-## 6. 核心服務
-
-### 6.1 `IPdfRenderService` / `WinRtPdfRenderService`
+### 6.0 `IPdfRenderService` / `PdfiumPdfRenderService` 與 `PdfiumLibrary`
 
 ```csharp
 public interface IPdfRenderService
 {
     Task<byte[]?> RenderPageAsync(string filePath, int pageIndex, uint targetWidthPixels, CancellationToken cancellationToken = default);
+    Task<RenderedPageBitmap?> RenderPageBitmapAsync(string filePath, int pageIndex, uint targetWidthPixels, CancellationToken cancellationToken = default);
     void InvalidateFile(string filePath);
 }
 ```
 
-實作重點：
+- `PdfiumLibrary`：以 P/Invoke 繫結原生 PDFium，處理 DLL 搜尋路徑、全域初始化鎖、`FPDF_LoadMemDocument` 密碼載入與文件 LRU 快取（最多 4 份，依檔案長度與最後寫入時間失效）。
+- `PdfiumPdfRenderService`：直接輸出 BGRA 像素（`RenderedPageBitmap`）供 `WriteableBitmap` 使用，也提供 PNG 位元組；避免不必要編碼與記憶體拷貝。若 PDFium 不可用或渲染失敗，記錄警告後降級呼叫 `WinRtPdfRenderService`。
+- `WinRtPdfRenderService`：以 `Windows.Data.Pdf.PdfDocument` 非同步載入文件並渲染頁面至 `InMemoryRandomAccessStream`，回傳 PNG；維持既有 LRU 影像快取與 `SemaphoreSlim` 載入序列化，作為無原生 DLL 環境的後備。
+- `PdfiumTextService`：透過 PDFium 擷取頁面文字、字元邊界與區域文字，精準對齊渲染座標；若 PDFium 不可用或開檔失敗，自動降級至 `PdfTextService`（PdfPig，按頁延遲擷取與 O(1) LRU 快取，最多 256 頁）。
+- 密碼保護文件由 `IPdfPasswordStore` 提供密碼予 PDFium、PDFsharp 與 PdfPig 載入端；密碼僅存在記憶體字典中，關閉分頁時移除。
+
+## 6. 核心服務
+
+### 6.1 `WinRtPdfRenderService`（Windows 內建降級）
 
 - 以 `Windows.Data.Pdf.PdfDocument` 非同步載入文件並渲染頁面至 `InMemoryRandomAccessStream`，回傳影像位元組（PNG）。
 - 目標寬度夾限於 80～3600 像素；高度依頁面長寬比計算。
@@ -285,8 +323,9 @@ public interface IPdfEditService
 - **合併**：依序匯入多個輸入 PDF 的所有頁面，同樣使用暫存檔原子替換（`.merge.<GUID>.tmp`）。
 - **匯出單頁**：直接呼叫 `SaveDocumentAsync([pageModel], outputPath)`，保留該頁旋轉與標註。
 - **字型解析**：`WindowsFontResolver`（實作 PDFsharp `IFontResolver`）依序尋找系統字型目錄的 `kaiu.ttf`、`msjh.ttf`、`NotoSansTC-VF.ttf`、`segoeui.ttf`、`arial.ttf`；粗體使用 `XStyleSimulations.BoldSimulation`。初始化以鎖保護並設定 `GlobalFontSettings.FontResolver`。
-- **座標與樣式**：標註位置與尺寸為頁面寬高的正規化比例（0～1），寫入時乘上頁面點尺寸；文字最小 8 pt、最大 72 pt；線寬夾限 0.5～24 pt；顏色以 `ColorHexHelper` 解析為 ARGB，文字、畫筆、矩形、橢圓等再乘上 `Opacity`（Whiteout 固定白色、Highlight 固定 alpha 110、Watermark 固定 alpha 72）。
+- **座標與樣式**：標註位置與尺寸為頁面寬高的正規化比例（0～1），寫入時乘上頁面點尺寸；文字最小 8 pt、最大 72 pt；線寬夾限 0.5～24 pt；顏色以 `ColorHexHelper` 解析為 ARGB，文字、畫筆、矩形、橢圓等再乘上 `Opacity`（Whiteout 固定白色、Highlight 固定 alpha 110）；浮水印依 `Opacity`、`RotationDegrees`、`IsTiled` 與 `WatermarkLayoutHelper` 計算位置與平鋪中心。
 - **馬賽克匯出**：使用 `MosaicRegionHelper.ToSourceRect` 將視覺座標轉回原始頁面座標，旋轉頁面時以 `XGraphics` 的平移／反向旋轉補償繪製馬賽克 PNG。
+- **可編輯標註內嵌**：啟用可編輯儲存時，`AnnotationStore.SerializeEmbeddedPayload` 將所有頁面標註序列化為 JSON 後以 gzip 壓縮寫入 PDF Catalog 的 `/SimplePdfEditorAnnotations` 串流；PDFsharp 仍負責頁面複製與旋轉等結構操作。
 
 各標註種類的 PDF 寫入方式：
 
@@ -299,7 +338,7 @@ public interface IPdfEditService
 | `Mosaic` | 將預先產生的 PNG 馬賽克區塊繪製於對應矩形；頁面旋轉時反向旋轉補償。 |
 | `Ink` | 以圓端點／圓接合的 `XPen` 連接正規化筆畫點。 |
 | `Image` | 從 `ImageBytes` 建立 `XImage.FromStream` 並繪製於矩形（等比例由 UI 預先計算）。 |
-| `Watermark` | 以中心為原點旋轉 -35°，半透明（alpha 72）置中繪製文字，粗體可選。 |
+| `Watermark` | 依 `WatermarkLayoutHelper` 計算文字中心、旋轉角度、不透明度與平鋪位置，逐組（或逐格）繪製文字，支援粗體、顏色、位置預設與全頁平鋪。 |
 
 ### 6.3 `IPageMosaicService` / `PageMosaicService`
 
@@ -307,7 +346,8 @@ public interface IPdfEditService
 public interface IPageMosaicService
 {
     Task<byte[]?> CreateMosaicPatchAsync(PdfPageModel page, double normalizedX, double normalizedY,
-        double normalizedWidth, double normalizedHeight, CancellationToken cancellationToken = default);
+        double normalizedWidth, double normalizedHeight, double blockSizePoints,
+        CancellationToken cancellationToken = default);
 }
 ```
 
@@ -317,7 +357,7 @@ public interface IPageMosaicService
 2. 依選取區域比例計算頁面渲染寬度（期望馬賽克區塊長邊約 1000 px，渲染寬度夾限 600～3600 px）。
 3. 呼叫 `IPdfRenderService.RenderPageAsync` 取得原始頁面 PNG。
 4. 以 WinRT `BitmapDecoder` 解碼為 BGRA8、Premultiplied 像素。
-5. 裁切目標區域，依 `pixelWidth / BaseWidthPoints` 換算方格像素大小：`MosaicBlockPoints = 8.0` PDF pt，夾限 2～256 px。
+5. 裁切目標區域，依 `pixelWidth / BaseWidthPoints` 換算方格像素大小：`blockSizePoints` 由呼叫端傳入（預設 8.0 PDF pt，工具列選項 4／6／8／12／16／22 pt，夾限 3～28 pt），像素大小夾限 2～256 px。
 6. `Task.Run` 執行 `MosaicHelper.PixelateBgra`：將區域切成方格並以每格平均 BGRA 顏色填滿。
 7. 依頁面旋轉角度順時針旋轉像素（`RotateClockwiseBgra`），使影像方向與視覺頁面一致。
 8. 以 WinRT `BitmapEncoder` 編碼為 PNG 回傳；UI 端存入 `PageAnnotation.ImageBytes` 並可於預覽與 PDF 匯出重複使用。
@@ -353,15 +393,40 @@ public interface IPageMosaicService
 - 以 `Stack<DocumentSnapshot>` 儲存 undo／redo 狀態，預設歷史深度 50。
 - `Record(beforeState)`：推入 undo 堆疊並清空 redo 堆疊；超過上限時保留最新 N 筆。
 - `Undo(currentState)`／`Redo(currentState)`：交換目前狀態與堆疊頂端快照。
-- `DocumentSnapshot` 建構時會深層複製每頁與每個標註（含 `ImageBytes` 與 `StrokePoints`），避免後續修改污染歷史。
+- `DocumentSnapshot` 採頁級 Copy-on-Write：僅複製異動頁面與標註，其餘頁面共用不可變參考；`Undo`／`Redo` 僅更新受影響頁面，不重建整份文件，降低記憶體與閃爍。
 
 ### 6.8 `DocumentTabViewModel`
 
 - 封裝單一分頁：`FilePath`、`IsDirty`、`SelectedPageIndex`、`ZoomFactor`、`Pages`（`ObservableCollection<PageThumbnailViewModel>`）。
 - 提供頁面操作：`RotateCurrentPage`、`InsertBlankPageAfterCurrent`、`DeleteCurrentPage`、`MoveCurrentPage`；每個操作先呼叫 `RecordHistory()` 再修改模型與標記未儲存。
-- 提供標註操作：`AddAnnotationToPage`、`RemoveAnnotationFromPage`、`UpdateAnnotationOnPage`、`ClearCurrentPageAnnotations`、`AddWatermark`、`AddPageNumbers`。
-- `Undo()`／`Redo()` 以快照重建 `Pages` 集合；`MarkSaved` 重新載入頁面並清空歷史與 `IsDirty`。
+- 提供標註操作：`AddAnnotationToPage`、`RemoveAnnotationFromPage`、`UpdateAnnotationOnPage`、`ClearCurrentPageAnnotations`、`AddWatermark(WatermarkOptions)`、`UpdateWatermark(...)`（支援同組跨頁同步更新與單一 Undo）、`RemoveWatermarkGroup(...)`、`AddPageNumbers`。
+- `Undo()`／`Redo()` 以快照還原頁面狀態；`MarkSaved` 重新載入頁面並清空歷史與 `IsDirty`。
 - 所有修改完成後通知 `CanUndo`、`CanRedo`、頁數與導覽狀態相關屬性。
+
+### 6.10 `IAnnotationStore` / `AnnotationStore`
+
+- 儲存格式：`SidecarDocument`（版本、PDF 長度、每頁標註清單），JSON 枚舉以字串序列化。
+- 內嵌標註：`PdfSharpEditService` 儲存時呼叫 `AnnotationStore.SerializeEmbeddedPayload`，以 gzip 壓縮 JSON 寫入 PDF Catalog 的 `/SimplePdfEditorAnnotations` 二進位串流；`ApplyToPagesAsync` 讀取時先嘗試內嵌資料，找不到才退回 `<檔名>.annotations.json` 旁檔。
+- 舊版旁檔相容：版本、頁數需相符，且 `PdfLength` 大於 0 時需與目前 PDF 長度一致，否則視為過期忽略；`SaveAsync` 仍可寫出舊格式旁檔。
+- `IPdfPasswordStore` 提供密碼供 PDFsharp 開啟加密文件。
+
+### 6.11 `IPageExportService` / `PageExportService`
+
+- `ExportPageImageAsync`：以扁平化暫存 PDF 渲染目前頁面為 PNG（預設 1800 px）或轉為 JPG 後輸出。
+- `RenderPrintPagesAsync`：以扁平化暫存 PDF 渲染指定頁面（預設寬度 1600 px）回傳 PNG 清單供 `WinUiPrintHelper` 使用。
+- `CreatePrintPdfAsync`／`PrintAsync`：保留作為扁平化暫存 PDF 與外部列印後備路徑。
+- `CleanupStaleTempDirectories`：啟動時清理過期的暫存輸出目錄。
+
+### 6.12 `IPdfPasswordStore` / `PdfPasswordStore` 與 `IDialogService` / `WinUiDialogService`
+
+- `PdfPasswordStore`：以 `ConcurrentDictionary`（忽略大小寫）暫存已解鎖檔案密碼；關閉分頁時清除，不寫入磁碟或設定檔。
+- `WinUiDialogService` 提供 `PromptPdfPasswordAsync` 密碼輸入對話框（使用 `PasswordBox`，區分首次輸入與密碼錯誤提示）等 UI 對話框抽象，避免 ViewModel 直接建立控制項。
+
+### 6.13 其他服務
+
+- `PdfiumNative`：PDFium 函式 P/Invoke 宣告與結構定義；`PdfiumLibrary` 負責原生函式庫解析、初始化與文件快取。
+- `WindowsFontResolver`：執行緒安全鎖保護，依序解析系統字型（無襯線中文字型優先），支援粗體模擬。
+- `WinUiPrintHelper`：以 `PrintManagerInterop` 取得視窗 `PrintManager`，將頁面影像包成 `UIElement` 交由 `PrintDocument` 列印，並開啟 `ShowPrintUIForWindowAsync`。
 
 ### 6.9 輔助元件（`Helpers/`）
 
@@ -374,11 +439,17 @@ public interface IPageMosaicService
 | `MosaicRegionHelper` | 視覺座標與原始頁面座標在 0／90／180／270 度旋轉下的換算與夾限。 |
 | `MosaicHelper` | 方塊平均色馬賽克（BGRA）與像素順時針旋轉。 |
 | `ZoomFitHelper` | 依視窗寬度與頁面顯示寬度計算符合寬度的縮放比例並套用上下限。 |
-| `BitmapHelper` | 位元組轉 `BitmapImage`、讀取圖片像素尺寸。 |
+| `BitmapHelper` | 位元組轉 `BitmapImage`、讀取圖片像素尺寸、BGRA 轉 `WriteableBitmap`。 |
 | `ThemeManager` | 十款主題色彩調色盤，獨立套用顯示模式與顏色主題至視覺根元素動態資源。 |
 | `WindowStateHelper` | 取得 `AppWindow`、設定圖示、依 `DisplayArea.WorkArea` 還原與保存視窗狀態。 |
 | `NativeFileDialogHelper` | 以 Win32 `comdlg32.dll` 的 `GetOpenFileNameW` 實作圖片選取對話框並記憶上次資料夾。 |
 | `NativeCursorHelper` | 以 `LoadCursorFromFile` 載入自訂握拳游標（`Assets/Cursors/PanGrabbing.cur`），並以 `SetWindowSubclass` 攔截 `WM_SETCURSOR` 在平移期間強制套用。 |
+| `WatermarkLayoutHelper` | 浮水印字級（16–96 pt）、不透明度、旋轉角度夾限，位置預設邊界與全頁平鋪中心計算。 |
+| `RenderScaleHelper` / `PageBrowserZoomHelper` | 螢幕 DPI 縮放與頁面瀏覽縮圖縮放（50%～250%）、縮圖渲染寬度分桶計算。 |
+| `ViewportZoomAnchorCalculator` | `Ctrl` + 滾輪縮放的指標錨點與目標捲動位移換算。 |
+| `PdfTextSearchHelper` | 跨頁搜尋結果比對、前後跳轉與文字命中範圍計算。 |
+| `InteractionStateMachine` | 頁面互動狀態（平移、拖曳、框選等）轉換管理。 |
+| `WinUiPrintHelper` | 以 WinUI 3 `PrintManager`／`PrintDocument` 開啟系統列印介面並輸出頁面影像。 |
 
 ## 7. 狀態管理與資料流
 
@@ -424,7 +495,7 @@ flowchart LR
 - `TargetPlatformMinVersion`：`10.0.22000.0`
 - `Nullable`：`enable`、`ImplicitUsings`：`enable`、`TreatWarningsAsErrors`：`true`
 - `Platforms` / `PlatformTarget` / `RuntimeIdentifiers`：`x64;ARM64` / 依平台為 `x64` 或 `arm64` / `win-x64;win-arm64`
-- `Version`：`1.10.1`、`AssemblyVersion` / `FileVersion`：`1.10.0.0`
+- `Version`：`1.14.1`、`AssemblyVersion`：`1.14.0.0`、`FileVersion`：`1.14.1.0`
 - `Company`：`Mark`、`Product`：`簡單PDF編輯器`、`Copyright`：`Copyright © 2026 Mark`
 
 ### 9.2 應用程式專案設定（`SimplePdfEditor.csproj`）
@@ -455,8 +526,12 @@ dotnet publish src/SimplePdfEditor/SimplePdfEditor.csproj -c Release -r win-arm6
 | 測試檔 | 涵蓋範圍 |
 | --- | --- |
 | `AnnotationLayoutHelperTests.cs` | 字級等比縮放與邊界夾限、圖片等比例置中、字級貼合外框（含長文字換行）、粗體高度估算、無效圖片尺寸退回置中預設。 |
-| `DocumentWorkflowTests.cs` | 頁面旋轉／插入／刪除／移動與 Undo/Redo、PDF 儲存／合併／匯出輸出有效性、設定檔存取、Phase 2 各標註與浮水印／頁碼寫入、色碼解析、標註再編輯與歷史紀錄。 |
+| `DocumentWorkflowTests.cs` | 頁面旋轉／插入／刪除／移動與 Undo/Redo、PDF 儲存／合併／匯出輸出有效性、設定檔存取、各標註與浮水印／頁碼寫入、色碼解析、標註再編輯與歷史紀錄。 |
 | `EditorEnhancementTests.cs` | 20 色色盤唯一性與有效性、樣式規則矩陣（工具模式與選取標註）、旋轉座標往返換算、馬賽克核心（均勻影像、方格平均色、旋轉）、符合寬度縮放計算、馬賽克標註複製與 Undo/Redo 保留影像位元組、含馬賽克標註的 PDF 匯出。 |
+| `OptimizationAndEnhancementTests.cs` | Copy-on-Write 快照共用、內嵌標註序列化往返、密碼暫存、文字搜尋與頁碼範圍等最佳化行為。 |
+| `WatermarkAndMosaicTests.cs` | 浮水印版面／平鋪／屬性夾限、浮水印再編輯與群組同步／刪除、Undo/Redo、PDF 匯出、馬賽克方格強度設定與重算。 |
+| `PageBrowserZoomTests.cs` | 頁面瀏覽縮放夾限、縮圖尺寸與渲染寬度分桶、縮放錨點計算。 |
+| `ArchitectureOptimizationTests.cs` | 互動狀態機、渲染縮放與結構重構後的核心邏輯測試。 |
 
 執行：`dotnet test SimplePdfEditor.sln -c Debug -p:Platform=x64`。
 
@@ -474,18 +549,19 @@ dotnet publish src/SimplePdfEditor/SimplePdfEditor.csproj -c Release -r win-arm6
 
 - 無網路功能、無遙測、無自動更新。
 - 使用者設定僅寫入 `%AppData%\Com.Mark.SimplePdfEditor\settings.json`。
+- 受密碼保護 PDF 的密碼僅暫存於記憶體（`PdfPasswordStore`），關閉分頁即清除，不寫入磁碟或日誌。
 - 檔案關聯僅寫入 `HKCU`；不修改 `UserChoice` 保護雜湊。
 - 日誌僅於 `DEBUG` 輸出至 `Debug`，不記錄檔案內容或敏感資料。
 - 詳細說明見 [SECURITY.md](../SECURITY.md) 與 [PRIVACY.md](PRIVACY.md)。
 
 ## 13. 擴充點與未來方向
 
-- **替換渲染引擎**：實作 `IPdfRenderService`（例如 PDFium）並於 `App.xaml.cs` 更換註冊即可，無須修改 ViewModel 或 UI。
+- **替換渲染引擎**：實作 `IPdfRenderService` 並於 `App.xaml.cs` 更換註冊即可，無須修改 ViewModel 或 UI（目前 PDFium 為主、WinRT 為降級）。
 - **替換編輯引擎**：實作 `IPdfEditService` 可改用其他 PDF 函式庫或保留原始文字結構的編輯方式。
-- **新增標註種類**：擴充 `AnnotationKind`、`EditorToolMode`、`AnnotationStyleResolver`、`MainWindow` 重疊層繪製與 `PdfSharpEditService.DrawAnnotations`。
-- **馬賽克大小調整**：`PageMosaicService.MosaicBlockPoints` 目前為固定常數 8.0，可擴充為標註屬性。
-- **單一實例**：可於 `App.xaml.cs` 加入 Mutex／具名 Pipe，將第二實例的檔案參數轉交既有視窗開新分頁。
-- **PDF 原生文字選取與搜尋**：需渲染引擎（如 PDFium）或文字擷取層支援。
+- **新增標註種類**：擴充 `AnnotationKind`、`EditorToolMode`、`AnnotationStyleResolver`、`MainWindow.Annotations` 重疊層繪製與 `PdfSharpEditService.DrawAnnotations`。
+- **更多浮水印樣式**：擴充 `WatermarkOptions` 與 `WatermarkLayoutHelper`（例如字型家族、外框或圖片浮水印）。
+- **更多語言與無障礙**：擴充 `Strings/` 資源與 `AutomationProperties`。
+- **表單填寫與原生文字選取**：目前以框選區域複製文字為主，可再擴充任意範圍文字選取與表單互動。
 
 ## 14. 相關文件
 

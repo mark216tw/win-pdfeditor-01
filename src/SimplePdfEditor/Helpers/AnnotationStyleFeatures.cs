@@ -7,5 +7,6 @@ public enum AnnotationStyleFeatures
     Color = 1,
     Font = 2,
     Bold = 4,
-    Stroke = 8
+    Stroke = 8,
+    MosaicIntensity = 16
 }

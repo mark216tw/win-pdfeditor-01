@@ -17,6 +17,7 @@ public static class AnnotationStyleResolver
             EditorToolMode.Highlight => AnnotationStyleFeatures.Color,
             EditorToolMode.Ink => AnnotationStyleFeatures.Color | AnnotationStyleFeatures.Stroke,
             EditorToolMode.Rectangle or EditorToolMode.Ellipse => AnnotationStyleFeatures.Color | AnnotationStyleFeatures.Stroke,
+            EditorToolMode.Mosaic => AnnotationStyleFeatures.MosaicIntensity,
             _ => AnnotationStyleFeatures.None
         };
     }
@@ -29,6 +30,8 @@ public static class AnnotationStyleResolver
             AnnotationKind.Highlight => AnnotationStyleFeatures.Color,
             AnnotationKind.Ink => AnnotationStyleFeatures.Color | AnnotationStyleFeatures.Stroke,
             AnnotationKind.Rectangle or AnnotationKind.Ellipse => AnnotationStyleFeatures.Color | AnnotationStyleFeatures.Stroke,
+            AnnotationKind.Mosaic => AnnotationStyleFeatures.MosaicIntensity,
+            AnnotationKind.Watermark => AnnotationStyleFeatures.None,
             _ => AnnotationStyleFeatures.None
         };
     }

@@ -84,6 +84,17 @@
                 </MenuFlyoutItem>
                 <MenuFlyoutItem x:Name="MenuCopyPageTextItem" x:Uid="MenuEditCopyPageText" Click="CopyCurrentPageText_Click" />
                 <MenuFlyoutSeparator />
+                <MenuFlyoutItem x:Name="MenuCopyAnnotationItem" x:Uid="MenuEditCopyAnnotation" Click="CopySelectedAnnotation_Click" IsEnabled="False">
+                    <MenuFlyoutItem.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="C" Modifiers="Control" />
+                    </MenuFlyoutItem.KeyboardAccelerators>
+                </MenuFlyoutItem>
+                <MenuFlyoutItem x:Name="MenuPasteAnnotationItem" x:Uid="MenuEditPasteAnnotation" Click="PasteAnnotation_Click" IsEnabled="False">
+                    <MenuFlyoutItem.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="V" Modifiers="Control" />
+                    </MenuFlyoutItem.KeyboardAccelerators>
+                </MenuFlyoutItem>
+                <MenuFlyoutSeparator />
                 <MenuFlyoutItem x:Name="MenuClearAnnotationsItem" x:Uid="MenuEditClearPageAnnotations" Click="ClearAnnotations_Click" />
             </MenuBarItem>
 
@@ -457,6 +468,19 @@
                         </StackPanel>
                     </AppBarElementContainer>
 
+                    <AppBarSeparator x:Name="MosaicStyleSeparator" Visibility="Collapsed" />
+                    <AppBarElementContainer x:Name="MosaicStyleContainer" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <TextBlock x:Uid="StyleBarMosaicLabel" Style="{StaticResource AppCaptionTextStyle}" VerticalAlignment="Center" />
+                            <ComboBox
+                                x:Name="MosaicBlockSizeComboBox"
+                                AutomationProperties.Name="馬賽克方格強度"
+                                Width="112"
+                                MinHeight="32"
+                                SelectionChanged="MosaicBlockSizeComboBox_SelectionChanged" />
+                        </StackPanel>
+                    </AppBarElementContainer>
+
                     <AppBarSeparator x:Name="AnnotationActionsSeparator" Visibility="Collapsed" />
                     <AppBarElementContainer x:Name="AnnotationActionsContainer" Visibility="Collapsed">
                         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -465,6 +489,14 @@
                                 x:Uid="StyleBarEditTextButton"
                                 AutomationProperties.Name="編輯選取文字"
                                 Click="EditSelectedText_Click"
+                                Height="32"
+                                Padding="8,0"
+                                Visibility="Collapsed" />
+                            <Button
+                                x:Name="EditSelectedWatermarkButton"
+                                x:Uid="StyleBarEditWatermarkButton"
+                                AutomationProperties.Name="編輯選取浮水印"
+                                Click="EditSelectedWatermark_Click"
                                 Height="32"
                                 Padding="8,0"
                                 Visibility="Collapsed" />
@@ -603,7 +635,9 @@
             IsClosable="True"
             IsOpen="False"
             Margin="12,8,12,0"
-            Closed="StatusInfoBar_Closed" />
+            Closed="StatusInfoBar_Closed"
+            PointerEntered="StatusInfoBar_PointerEntered"
+            PointerExited="StatusInfoBar_PointerExited" />
 
         <!-- 3. 多分頁列 -->
         <TabView
@@ -808,40 +842,54 @@
                         SelectionChanged="PageBrowserGridView_SelectionChanged"
                         Padding="12,8,12,16"
                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                        ScrollViewer.VerticalScrollBarVisibility="Auto">
+                        ScrollViewer.VerticalScrollBarVisibility="Auto"
+                        ScrollViewer.ZoomMode="Disabled">
+                        <GridView.ItemContainerStyle>
+                            <Style TargetType="GridViewItem" BasedOn="{StaticResource DefaultGridViewItemStyle}">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                            </Style>
+                        </GridView.ItemContainerStyle>
                         <GridView.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <ItemsWrapGrid
                                     Orientation="Horizontal"
                                     ItemWidth="204"
-                                    ItemHeight="268" />
+                                    ItemHeight="268"
+                                    Loaded="PageBrowserItemsWrapGrid_Loaded"
+                                    PointerWheelChanged="PageBrowserPanel_PointerWheelChanged" />
                             </ItemsPanelTemplate>
                         </GridView.ItemsPanel>
                         <GridView.ItemTemplate>
                             <DataTemplate x:DataType="vm:PageThumbnailViewModel">
                                 <Border
                                     Style="{StaticResource AppCardBorderStyle}"
-                                    Width="180"
-                                    Height="244"
+                                    Margin="8"
                                     Padding="8"
+                                    HorizontalAlignment="Stretch"
+                                    VerticalAlignment="Stretch"
                                     AutomationProperties.Name="{x:Bind PageLabel, Mode=OneWay}"
                                     DoubleTapped="PageBrowserItem_DoubleTapped">
-                                    <StackPanel Spacing="6" HorizontalAlignment="Center">
+                                    <Grid RowSpacing="6">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="*" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
                                         <Border
+                                            Grid.Row="0"
                                             Background="{ThemeResource AppPagePaperBrush}"
                                             BorderBrush="{ThemeResource AppBorderBrush}"
-                                            BorderThickness="1"
-                                            Width="156"
-                                            Height="196">
+                                            BorderThickness="1">
                                             <Image
                                                 Source="{x:Bind ThumbnailImage, Mode=OneWay}"
                                                 Stretch="Uniform" />
                                         </Border>
                                         <TextBlock
+                                            Grid.Row="1"
                                             Text="{x:Bind PageLabel, Mode=OneWay}"
                                             Style="{StaticResource AppCaptionTextStyle}"
                                             HorizontalAlignment="Center" />
-                                    </StackPanel>
+                                    </Grid>
                                 </Border>
                             </DataTemplate>
                         </GridView.ItemTemplate>
@@ -953,17 +1001,21 @@
                         Height="24"
                         Padding="0">
                         <Grid Width="16" Height="16">
-                            <PathIcon
+                            <FontIcon
                                 x:Name="StandardViewModeIcon"
-                                Width="16"
-                                Height="16"
-                                Data="F0 M 3,1.5 L 10,1.5 L 13,4.5 L 13,14.5 L 3,14.5 Z" />
-                            <PathIcon
+                                FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                Glyph="&#xE8A5;"
+                                FontSize="14"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center" />
+                            <FontIcon
                                 x:Name="PageBrowserViewModeIcon"
-                                Width="16"
-                                Height="16"
-                                Visibility="Collapsed"
-                                Data="F0 M 2,2 L 7,2 L 7,7 L 2,7 Z M 9,2 L 14,2 L 14,7 L 9,7 Z M 2,9 L 7,9 L 7,14 L 2,14 Z M 9,9 L 14,9 L 14,14 L 9,14 Z" />
+                                FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                Glyph="&#xE80A;"
+                                FontSize="14"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Visibility="Collapsed" />
                         </Grid>
                     </ToggleButton>
                     <Button

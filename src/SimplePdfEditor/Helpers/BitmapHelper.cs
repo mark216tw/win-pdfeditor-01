@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
@@ -13,9 +14,33 @@ public static class BitmapHelper
             return null;
         }
 
-        using var stream = await CreateStreamAsync(imageBytes);
+        using var memoryStream = new MemoryStream(imageBytes, writable: false);
+        using var randomAccessStream = memoryStream.AsRandomAccessStream();
         var bitmap = new BitmapImage();
-        await bitmap.SetSourceAsync(stream);
+        await bitmap.SetSourceAsync(randomAccessStream);
+        return bitmap;
+    }
+
+    public static WriteableBitmap? FromBgraPixels(byte[]? bgraPixels, int width, int height)
+    {
+        if (bgraPixels is null || bgraPixels.Length == 0 || width <= 0 || height <= 0)
+        {
+            return null;
+        }
+
+        var expectedBytes = width * height * 4;
+        if (bgraPixels.Length < expectedBytes)
+        {
+            return null;
+        }
+
+        var bitmap = new WriteableBitmap(width, height);
+        using (var stream = bitmap.PixelBuffer.AsStream())
+        {
+            stream.Write(bgraPixels, 0, expectedBytes);
+        }
+
+        bitmap.Invalidate();
         return bitmap;
     }
 
@@ -26,22 +51,9 @@ public static class BitmapHelper
             return null;
         }
 
-        using var stream = await CreateStreamAsync(imageBytes);
-        var decoder = await BitmapDecoder.CreateAsync(stream);
+        using var memoryStream = new MemoryStream(imageBytes, writable: false);
+        using var randomAccessStream = memoryStream.AsRandomAccessStream();
+        var decoder = await BitmapDecoder.CreateAsync(randomAccessStream);
         return (decoder.PixelWidth, decoder.PixelHeight);
-    }
-
-    private static async Task<InMemoryRandomAccessStream> CreateStreamAsync(byte[] imageBytes)
-    {
-        var stream = new InMemoryRandomAccessStream();
-        using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
-        {
-            writer.WriteBytes(imageBytes);
-            await writer.StoreAsync();
-            writer.DetachStream();
-        }
-
-        stream.Seek(0);
-        return stream;
     }
 }

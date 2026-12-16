@@ -4,6 +4,194 @@
 
 ---
 
+## 2026-12-16 - v1.14.1（更新專案文件並發布 GitHub Release）
+
+### 目標
+同步更新專案文件至 v1.14.1 的實際功能與架構，並將本版本提交至 GitHub 與建立 GitHub Release。
+
+### 變更
+- `README.md`：更新功能特色、密碼保護 PDF、原生列印、浮水印與馬賽克再編輯、可編輯標註內嵌保存、PDFium 渲染與降級說明、技術棧版本與已知限制。
+- `docs/USER_GUIDE.md`：更新至 v1.14.1，補充密碼輸入、頁面瀏覽縮放、浮水印屬性與再編輯、馬賽克強度、標註複製貼上／方向鍵微調、`Shift` 框選複製、原生列印、提示訊息自動隱藏、內嵌標註保存與疑難排解。
+- `docs/ARCHITECTURE.md`：更新至 v1.14.1 架構，補上 PDFium 渲染／文字服務與降級、`AnnotationStore` 內嵌標註、`IPageExportService`、`IPdfPasswordStore`、`IDialogService`、列印與新輔助元件，更新 DI 註冊、目錄結構、版本與測試清單。
+- `docs/DESIGN.md`：更新至 v1.14.1 互動與設計，補上密碼流程、浮水印對話框與群組同步、馬賽克強度、複製貼上與框選複製、頁面瀏覽縮放、PDFium 渲染管線、內嵌標註與設計取捨。
+- `docs/PRIVACY.md`：補充密碼僅暫存記憶體與內嵌標註／暫存檔說明。
+
+### 問題與解法
+- 既有 README 與 docs 仍停留在 v1.8.0～v1.10.1 的 `Windows.Data.Pdf`／PdfPig／固定 8 pt 馬賽克／外部 `print` 動詞等舊描述 → 逐檔核對目前實作（PDFium、原生列印、密碼、浮水印屬性、馬賽克強度、內嵌標註）後全面同步。
+
+### 待辦
+- 發佈 v1.14.1 的 x64 與 ARM64 非自包含 zip 並建立 GitHub Release。
+
+---
+
+## 2026-12-16 - v1.14.1（精簡選取浮水印工具列、提示訊息自動隱藏）
+
+### 目標
+1. 選取浮水印時，工具列僅顯示「編輯浮水印」按鈕，不顯示顏色、字體大小與粗體控制項。
+2. 讓覆蓋式提示訊息條（`StatusInfoBar`）於顯示一段時間後自動隱藏，避免需手動關閉。
+
+### 變更
+- `Helpers/AnnotationStyleResolver.cs`：將 `AnnotationKind.Watermark` 的工具列樣式特性調整為 `AnnotationStyleFeatures.None`，使選取浮水印時工具列僅呈現「編輯浮水印」按鈕。
+- `ViewModels/MainViewModel.cs`：新增 `InfoBarSequence` 屬性並於 `ShowInfo`／`ShowError` 遞增，確保重複觸發相同提示訊息時也能重設自動隱藏計時器。
+- `Views/MainWindow.xaml`、`Views/MainWindow.xaml.cs`、`Views/MainWindow.PageAndSettings.cs`：新增 `DispatcherQueueTimer` 自動隱藏計時器（一般提示 3.5 秒、錯誤提示 6 秒），支援滑鼠懸停於訊息條時暫停倒數、移開後恢復倒數，以及手動關閉或關閉視窗時停止計時。
+- `tests/SimplePdfEditor.Tests/EditorEnhancementTests.cs`：更新 `AnnotationKind.Watermark` 工具列樣式解析單元測試。
+- `Directory.Build.props`、`CHANGELOG.md`、`RELEASE_NOTES.md`：版本遞增為 `1.14.1`。
+
+### 問題與解法
+- 若連續觸發相同內容的提示訊息（例如重複儲存或複製），`ObservableProperty` 因值未變更不會再次通知 View 重設倒數 → 於 `MainViewModel` 加上 `InfoBarSequence` 單調計數器，每次呼叫 `ShowInfo`／`ShowError` 皆會重新啟動自動隱藏計時。
+
+### 待辦
+- 尚待於 Windows 11 實機目視確認浮水印工具列精簡效果與提示訊息自動隱藏／懸停暫停體驗。
+
+---
+
+## 2026-12-16 - v1.14.0（浮水印支援再編輯與進階屬性、馬賽克方格強度調整）
+
+### 目標
+1. 讓已加入的浮水印支援選取、移動／縮放、雙擊與右鍵再編輯，並支援同組跨頁浮水印同步更新與刪除。
+2. 擴充浮水印屬性設定（字體大小、粗體、顏色、不透明度、旋轉角度、位置預設與全頁平鋪模式），並使畫布渲染與 PDF 匯出一致。
+3. 提供馬賽克方格強度調整，支援新建與選取既有馬賽克時即時套用與保留強度。
+
+### 變更
+- `Models/PageAnnotation.cs`、`Models/WatermarkOptions.cs`、`Models/WatermarkPosition.cs`：擴充 `RotationDegrees`、`IsTiled`、`GroupId`、`MosaicBlockSize` 屬性（向下相容既有序列化資料），並新增浮水印設定模型與位置列舉。
+- `Helpers/WatermarkLayoutHelper.cs`、`Helpers/MosaicHelper.cs`、`Helpers/AnnotationStyleFeatures.cs`、`Helpers/AnnotationStyleResolver.cs`：新增浮水印參數限制、位置預設與全頁平鋪格線計算工具；新增馬賽克方格強度預設值與範圍限制；於工具列樣式解析器加入 `Watermark` 與 `MosaicIntensity`。
+- `Services/IPageMosaicService.cs`、`Services/PageMosaicService.cs`、`Services/PdfSharpEditService.cs`：`CreateMosaicPatchAsync` 支援傳入 `blockSizePoints` 決定方格像素大小；`PdfSharpEditService` 修正浮水印匯出以套用實際不透明度、旋轉角度、自訂邊界中心與全頁平鋪裁切繪製。
+- `ViewModels/MainViewModel.cs`、`ViewModels/DocumentTabViewModel.cs`：新增 `SelectedMosaicBlockSize`，並實作 `AddWatermark(WatermarkOptions)`、`UpdateWatermark(...)`（含同組跨頁同步與單一 Undo 紀錄）、`CountWatermarksInGroup(...)` 與 `RemoveWatermarkGroup(...)`。
+- `Views/MainWindow.xaml`、`Views/MainWindow.xaml.cs`、`Views/MainWindow.Annotations.cs`、`Views/MainWindow.PageAndSettings.cs`、`Views/MainWindow.Search.cs`、`Views/MainWindow.FileOperations.cs`、`Strings/zh-Hant/Resources.resw`：
+  - 將 `AnnotationKind.Watermark` 納入可編輯標註，畫布依實際角度／透明度／單一或平鋪模式繪製，支援單擊選取、拖曳移動縮放（單一模式）、雙擊／右鍵／工具列按鈕再編輯、屬性列即時修改顏色字級粗體與刪除同組浮水印。
+  - 升級浮水印對話框提供文字、20 色調色盤、字體大小滑桿、粗體、不透明度滑桿、旋轉角度滑桿、全頁平鋪切換、位置預設與套用範圍。
+  - 工具列新增「強度」下拉選單（極細 4 至 極粗 22），選取馬賽克工具或既有馬賽克時顯示，變更既有馬賽克強度或以方向鍵微調位置時即時以該強度重新產生馬賽克影像。
+- `tests/SimplePdfEditor.Tests/WatermarkAndMosaicTests.cs`、`tests/SimplePdfEditor.Tests/EditorEnhancementTests.cs`：新增浮水印排版計算、單頁／同組再編輯與 Undo/Redo、PDF 匯出與內嵌標註往返、馬賽克強度限制與複製等單元測試。
+- `Directory.Build.props`、`CHANGELOG.md`、`RELEASE_NOTES.md`：版本遞增為 `1.14.0`。
+
+### 問題與解法
+- 原實作中 `PdfSharpEditService` 與畫布渲染皆將浮水印角度與不透明度寫死（`-35°`、固定透明度）且忽略 `NormalizedX/Y`，導致無法拖曳定位或自訂屬性 → 抽出共用 `WatermarkLayoutHelper`，於畫布與 PDFsharp 匯出統一依邊界中心、角度、不透明度與平鋪格線繪製。
+- 全頁平鋪浮水印若使用透明背景填滿整頁會攔截空白處點擊事件 → 改以 `Background = null` 的 `Canvas` 承載各個文字節點，點擊文字即可選取／再編輯，點擊空白處則不影響其他標註互動。
+
+### 待辦
+- 尚待於 Windows 11 實機目視確認浮水印對話框捲動高度、平鋪浮水印點擊手感，以及各強度馬賽克於高 DPI 螢幕下的遮蔽效果。
+
+---
+
+## 2026-12-16 - v1.13.2（調整底部狀態列「切換至頁面瀏覽」圖示）
+
+### 目標
+修正底部狀態列檢視模式切換按鈕（切換至頁面瀏覽／切換至標準檢視）圖示因使用實心填滿 `PathIcon` 而呈現「黑黑一片」的問題。
+
+### 變更
+- `Views/MainWindow.xaml`：將 `ViewModeToggleButton` 內的 `StandardViewModeIcon` 與 `PageBrowserViewModeIcon` 由實心多邊形 `PathIcon` 改為與全站一致的 Segoe Fluent Icons 空心線條 `FontIcon`（`&#xE8A5;` 文件線條圖示與 `&#xE80A;` 2×2 頁面格線圖示，`FontSize="14"`）。
+- `Directory.Build.props`、`CHANGELOG.md`、`RELEASE_NOTES.md`：版本遞增為 `1.13.2`。
+
+### 問題與解法
+- `PathIcon` 會將封閉路徑以 `Foreground` 實心填滿，導致原單頁折角路徑（`M 3,1.5 L 10,1.5 L 13,4.5 L 13,14.5 L 3,14.5 Z`）在按鈕內直接渲染成整塊深色實心區塊 → 改用 Windows 11 原生 `SymbolThemeFontFamily` 空心線條字型圖示，與工具列其他圖示風格統一且辨識度清晰。
+
+### 待辦
+- 尚待於 Windows 11 實機目視確認淺色／深色模式下狀態列圖示對比度與置中效果。
+
+---
+
+## 2026-12-16 - v1.13.1（修正 Ctrl+滑鼠滾輪縮放時頁面偶發一片空白）
+
+### 目標
+修正使用 `Ctrl + 滑鼠滾輪` 縮放頁面時，偶發頁面變一片空白且須等到再次滾輪移動頁面才顯示資料的問題。
+
+### 變更
+- `Views/MainWindow.Rendering.cs`、`Views/MainWindow.xaml.cs`：
+  - 追蹤待套用的縮放捲動目標偏移（`_pendingScrollTargetOffset`／`_isPendingScrollTargetQueued`），讓縮放後的 `RenderVisiblePagesAsync` 直接以目標視口優先實體化與渲染頁面，並在 `ChangeView` 後主動呼叫 `ScheduleVisiblePagesRender()` 避免未觸發 `ViewChanged` 而漏渲染；連續快速 `Ctrl + 滾輪` 亦以待套用偏移精準捕捉下一次縮放錨點。
+  - `RenderVisiblePagesAsync` 結尾執行 `TrimMaterializedPages` 時改重讀當下最新 `PageScrollViewer.VerticalOffset` 並同時保留待套用目標視口範圍，避免舊座標將目前顯示頁面誤反實體化為空白。
+  - `PageViewHost` 新增 `RenderGeneration` 世代號，`RenderPageHostAsync` 寫入影像與 `finally` 重設 `IsRendering` 狀態皆比對世代號與實體化狀態，防止快速縮放取消舊渲染時覆寫新渲染狀態或對已回收容器拋出例外。
+- `Helpers/ViewportZoomAnchorCalculator.cs`：新增純計算方法 `ShouldKeepMaterialized`，同時保護目前視口與待套用目標視口範圍。
+- `Helpers/BitmapHelper.cs`：`FromBgraPixels` 寫入像素緩衝區後呼叫 `WriteableBitmap.Invalidate()` 確保紋理立即更新。
+- `tests/SimplePdfEditor.Tests/ArchitectureOptimizationTests.cs`：新增 `ShouldKeepMaterialized_ProtectsBothCurrentAndPendingZoomViewport` 單元測試。
+- `Directory.Build.props`、`CHANGELOG.md`、`RELEASE_NOTES.md`：版本遞增為 `1.13.1`。
+
+### 問題與解法
+- `UpdatePageHostSizesForZoomAsync` 將 `PageScrollViewer.ChangeView` 排入 `DispatcherQueue.TryEnqueue`，卻立即以舊 `VerticalOffset` 執行 `RenderVisiblePagesAsync`，結束時又以 await 前的舊座標執行 `TrimMaterializedPages`，把已跳轉到新偏移的可視頁面直接 `DematerializeHost`（清空為空白），直到下次滾動觸發 `ViewChanged` 才重新顯示 → 改以目標視口偏移優先渲染、`TrimMaterializedPages` 採用最新視口與目標視口聯集保護、`ChangeView` 後主動排程補渲染，並以 per-host `RenderGeneration` 消除快速縮放的狀態競態。
+
+### 待辦
+- 尚待於 Windows 11 實機以多頁 PDF 驗證快速連續 `Ctrl + 滑鼠滾輪` 縮放穩定度。
+
+---
+
+## 2026-12-16 - v1.13.0（頁面瀏覽模式支援 Ctrl+滑鼠滾輪與放大縮小按鈕縮放）
+
+### 目標
+讓頁面瀏覽模式（`DocumentViewMode.PageBrowser`）可透過 `Ctrl + 滑鼠滾輪`、底部放大／縮小按鈕、檢視選單及快速鍵即時縮放縮圖頁面大小，不強制跳回標準檢視，並於放大時自動提升縮圖渲染解析度。
+
+### 變更
+- `Helpers/PageBrowserZoomHelper.cs`：新增頁面瀏覽縮放純計算工具（範圍 50%–250%、步進 15%、固定卡片邊框與頁碼空間並按比例縮放紙張區域、DPI 分桶縮圖目標寬度計算）。
+- `ViewModels/MainViewModel.cs`、`ViewModels/PageThumbnailViewModel.cs`：新增獨立的 `PageBrowserZoomFactor`／`PageBrowserZoomPercentText`，`ZoomIn()`／`ZoomOut()`／`ResetZoom()` 於頁面瀏覽模式改調整頁面瀏覽倍率而不再切回標準檢視；縮圖項目新增 `RenderedThumbnailWidth` 以追蹤已渲染解析度。
+- `Views/MainWindow.xaml`、`Views/MainWindow.xaml.cs`、`Views/MainWindow.Rendering.cs`、`Views/MainWindow.PageAndSettings.cs`、`Strings/zh-Hant/Resources.resw`：將 `PageBrowserGridView` 項目範本改為自適應容器尺寸並停用內建 `ScrollViewer.ZoomMode`，掛載 `ItemsWrapGrid` 與 `PageBrowserPanel` 的 `PointerWheelChanged`（含時間戳防重入）攔截 `Ctrl + 滾輪`；底部狀態列顯示對應模式百分比並於頁面瀏覽模式點擊百分比重設為 100%；新增 120ms 防抖的高解析度縮圖補渲染流程並更新提示文案。
+- `tests/SimplePdfEditor.Tests/PageBrowserZoomTests.cs`：新增 5 項單元測試驗證縮放尺寸計算、邊界限制、DPI 解析度分桶與 `MainViewModel` 雙模式獨立縮放行為。
+- `Directory.Build.props`、`CHANGELOG.md`、`RELEASE_NOTES.md`：版本遞增為 `1.13.0`。
+
+### 問題與解法
+- `GridView` 內部 `ScrollViewer` 會消耗滾輪事件，單純在父層訂閱可能導致捲動或漏接 → 於內部 `ItemsWrapGrid` 優先處理 `Ctrl + 滾輪` 設 `e.Handled = true` 阻止捲動，並於 `PageBrowserPanel` 以 `handledEventsToo: true` 搭配 `PointerPoint.Timestamp` 去重承接空白區域滾輪事件。
+
+### 待辦
+- 尚待於 Windows 11 實機驗證大量頁數下快速 `Ctrl + 滾輪` 縮放的手感與縮圖補渲染流暢度。
+
+---
+
+## 2026-12-16 - v1.12.0（底層技術與架構全面升級：PDFium 引擎、零拷貝管線、按頁懶載入、結構共用 Undo 與內嵌標註）
+
+### 目標
+全面落實 7 項高 ROI 底層技術與架構優化：整合原生 PDFium（x64／ARM64）統一渲染與文字層（並支援無縫降級）、消除渲染管線雙重拷貝與捲動重入阻塞、`PdfTextService` 按頁懶載入與值型別瘦身、Undo/Redo 頁級 Structural Sharing、可編輯標註直接內嵌於 PDF 檔案、修正字型鎖與文字折行 $O(n^2)$ 瓶頸，以及抽離 `MainWindow` 互動狀態機、縮放錨點計算與對話框服務。
+
+### 變更
+- `Directory.Packages.props`、`src/SimplePdfEditor/SimplePdfEditor.csproj`：新增 `bblanchon.PDFium.Win32` (`161.0.8206`，Apache-2.0，內含 `win-x64` 與 `win-arm64` 原生 `pdfium.dll`），供原生 PDFium 渲染與文字擷取使用。
+- `Services/PdfiumNative.cs`、`Services/PdfiumLibrary.cs`、`Services/PdfiumPdfRenderService.cs`、`Services/PdfiumTextService.cs`、`Models/RenderedPageBitmap.cs`、`Services/IPdfRenderService.cs`、`App.xaml.cs`：新增原生 PDFium 渲染與文字層服務，支援直接 BGRA 像素輸出至 `WriteableBitmap`（免 PNG 編解碼），並於缺少原生 DLL 或異常時自動無縫降級至 `WinRtPdfRenderService`／`PdfTextService`。
+- `Helpers/BitmapHelper.cs`、`Views/MainWindow.Rendering.cs`、`Services/WinRtPdfRenderService.cs`、`ViewModels/MainViewModel.cs`：`BitmapHelper` 改以 `MemoryStream.AsRandomAccessStream()` 零拷貝包裝並新增 `FromBgraPixels`；`MainWindow.Rendering.cs` 加入 `DispatcherQueueTimer` 捲動事件合併（24ms）與 `SemaphoreSlim(3)` 受控並行渲染，修正 `DematerializeHost` 指標事件未退訂洩漏；`WinRtPdfRenderService` 加入文件快取 LRU 上限（8 份）與 `IDisposable`；關閉分頁時主動清理未被引用的檔案渲染／文字快取。
+- `Models/PdfTextCharacter.cs`、`Models/PdfTextPage.cs`、`Helpers/PdfTextSearchHelper.cs`、`Services/PdfTextService.cs`：`PdfTextCharacter` 改為 `readonly record struct`（`char` + `float` 四座標），`PdfTextService` 改為按頁懶載入與 O(1) LRU（上限 256 頁）並抽出共用 `PdfTextSearchHelper`。
+- `Models/DocumentSnapshot.cs`、`ViewModels/DocumentTabViewModel.cs`：Undo/Redo 改採頁級 Structural Sharing（Copy-on-Write），單頁編輯僅複製異動頁面，Undo/Redo 差異偵測直接以參考相等短路跳過未異動頁。
+- `Services/AnnotationStore.cs`、`Services/PdfSharpEditService.cs`、`Services/WindowsFontResolver.cs`：可編輯模式存檔改以 GZip 壓縮 JSON 直接內嵌於 PDF Catalog（`/SimplePdfEditorAnnotations`），開啟時優先還原內嵌資料並向下相容舊版 `.annotations.json` 旁檔；`WrapTextLines` 改用二分搜尋將複雜度降至 $O(n \log k)$；`WindowsFontResolver` 加入執行緒安全鎖並優先載入無襯線中文字型（`msjh.ttf`／`NotoSansTC-VF.ttf`）。
+- `Helpers/InteractionStateMachine.cs`、`Helpers/ViewportZoomAnchorCalculator.cs`、`Services/IDialogService.cs`、`Services/WinUiDialogService.cs`、`Views/MainWindow.xaml.cs`、`Views/MainWindow.FileOperations.cs`：抽離互動互斥狀態機、焦點頁與縮放錨點純計算類別、以及檔案／密碼對話框服務，降低 `MainWindow` 耦合度並提升可測試性；`App.xaml.cs` 補齊 `UnhandledException` 紀錄與關閉時資源釋放。
+- `tests/SimplePdfEditor.Tests/ArchitectureOptimizationTests.cs`：新增 5 項單元測試涵蓋 PDFium 實機 BGRA 渲染與文字搜尋、PDF 單檔內嵌可編輯標註往返、頁級 Structural Sharing Undo/Redo、互動狀態機與縮放錨點計算。
+- `Directory.Build.props`、`CHANGELOG.md`、`RELEASE_NOTES.md`：版本遞增為 `1.12.0`。
+
+### 問題與解法
+- `AnnotationStore` 初次使用 `PdfDocumentOpenMode.ReadOnly` 觸發 PDFsharp 6.2.4 `CS0618` 過時警告（專案啟用 `TreatWarningsAsErrors`）→ 改用 `PdfDocumentOpenMode.Import` 通過編譯。
+- Windows 下 PDFium `FPDF_LoadDocument` 對 Unicode 中文路徑相容性不佳且會鎖定磁碟檔案 → 改用 `FPDF_LoadMemDocument` 搭配 pinned buffer 與 LRU 文件上限（4 份），完整支援任意 Unicode 路徑且不鎖檔。
+
+### 待辦
+- 尚待於 Windows 11 x64 與 ARM64 實機驗證 PDFium 直接 BGRA 渲染手感與超大頁數檔案長時間操作記憶體表現。
+
+### 驗證
+- `dotnet build SimplePdfEditor.sln -c Debug -p:Platform=x64`（0 警告、0 錯誤）
+- `dotnet build SimplePdfEditor.sln -c Debug -p:Platform=ARM64`（0 警告、0 錯誤）
+- `dotnet test SimplePdfEditor.sln -c Debug -p:Platform=x64`（55 項全數通過）
+- `dotnet format SimplePdfEditor.sln --verify-no-changes`（通過）
+
+---
+
+## 2026-12-16 - v1.11.0（全面效能、正確性、互動與架構優化）
+
+### 目標
+一次實作全專案 9 項高 ROI 優化：修正旋轉頁與多行文字 PDF 匯出保真度、改用原生 WinUI 3 列印並清理暫存檔、修正關閉視窗寫檔競態、優化 Undo 圖片記憶體與 DPI／縮圖快取、新增密碼保護 PDF 開啟支援、新增瀏覽模式文字框選複製與標註複製貼上／方向鍵微調、補充可編輯儲存分享提示，並拆分 `MainWindow.xaml.cs`。
+
+### 變更
+- `Services/PdfSharpEditService.cs`：`DrawAnnotations` 統一於視覺座標空間套用旋轉轉換，修正旋轉頁面所有標註偏移；文字標註改以 `WrapTextLines` 支援 `\n` 換行與自動折行。
+- `Models/PageAnnotation.cs`：`Clone()` 共用不可變 `ImageBytes` 參考，消除 Undo/Redo 堆疊對大型圖片與馬賽克的重複深拷貝。
+- `Helpers/WinUiPrintHelper.cs`、`Services/IPageExportService.cs`、`Services/PageExportService.cs`、`App.xaml.cs`、`ViewModels/MainViewModel.cs`：新增 WinUI 3 `PrintManager`／`PrintDocument` 原生列印與啟動時清理過期暫存目錄，避免設為預設 PDF 程式後列印失敗。
+- `Helpers/RenderScaleHelper.cs`、`Services/WinRtPdfRenderService.cs`：依 `XamlRoot.RasterizationScale` 計算並以 64px 分桶量化渲染寬度；縮圖（<=300px）不寫入主畫布 LRU 快取；側邊欄收合且非頁面瀏覽時暫停縮圖渲染，並改由目前頁面向外優先渲染。
+- `Services/IPdfPasswordStore.cs`、`Services/PdfPasswordStore.cs`、`Models/PdfPasswordRequiredException.cs`、`Services/PdfSharpEditService.cs`、`Services/WinRtPdfRenderService.cs`、`Services/PdfTextService.cs`、`ViewModels/MainViewModel.cs`：支援密碼保護 PDF（僅於記憶體暫存密碼，關閉分頁時清除，開啟時彈出密碼輸入對話框）。
+- `Services/IPdfTextService.cs`、`Services/PdfTextService.cs`、`Views/MainWindow.xaml`、`Strings/zh-Hant/Resources.resw`：新增瀏覽模式 `Shift + 左鍵拖曳` 框選複製文字、`Ctrl+C`／`Ctrl+V` 標註複製貼上、方向鍵微調選取標註（`Shift` 4 倍步距），以及可編輯模式含標註儲存時的扁平化分享提示；修正 `AppWindow_Closing` 寫入設定前未設 `args.Cancel = true` 的競態。
+- `Views/MainWindow.xaml.cs`：拆分為 6 個 `partial class` 檔案（`MainWindow.xaml.cs`、`MainWindow.Rendering.cs`、`MainWindow.Annotations.cs`、`MainWindow.Search.cs`、`MainWindow.FileOperations.cs`、`MainWindow.PageAndSettings.cs`）。
+- `tests/SimplePdfEditor.Tests/OptimizationAndEnhancementTests.cs`：新增 6 項單元測試涵蓋圖片參考共用、DPI 分桶、縮圖排序、旋轉與多行文字匯出、密碼保護 PDF 解鎖、區域文字擷取。
+- `Directory.Build.props`、`CHANGELOG.md`、`RELEASE_NOTES.md`：版本遞增為 `1.11.0`。
+
+### 問題與解法
+- `PdfSharpEditService` 原先只有馬賽克針對旋轉頁面轉換座標，其他標註在旋轉後匯出會跑位 → 改為在 `DrawAnnotations` 外層套用單一視覺空間轉換矩陣，所有標註類型一致在視覺座標繪製。
+- 舊版系統 `print` 動詞在將本程式設為預設 PDF 檢視器時會失效且遺留暫存檔 → 改用 `PrintManagerInterop` + `PrintDocument` 原生列印，並於列印影像產生後即刻刪除暫存目錄且於啟動時掃描清理。
+
+### 待辦
+- 尚待 Windows 11 實機驗證原生列印預覽對話框、4K 200% DPI 清晰度與 `Shift + 拖曳` 框選文字操作手感。
+
+### 驗證
+- `dotnet build SimplePdfEditor.sln -c Debug -p:Platform=x64`（0 警告、0 錯誤）、`dotnet test`（50 項全數通過）、`dotnet format --verify-no-changes`（通過）。
+
+---
+
 ## 2026-12-16 - v1.10.1（ARM64 與非自包含發佈）
 
 ### 目標

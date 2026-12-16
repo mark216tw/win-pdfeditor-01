@@ -1,3 +1,4 @@
+using Com.Mark.SimplePdfEditor.Helpers;
 using Com.Mark.SimplePdfEditor.Models;
 
 namespace Com.Mark.SimplePdfEditor.Services;
@@ -10,6 +11,11 @@ public interface IPdfTextService
         CancellationToken cancellationToken = default);
 
     Task<string> GetPageTextAsync(PdfPageModel page, CancellationToken cancellationToken = default);
+
+    Task<string> GetTextInRegionAsync(
+        PdfPageModel page,
+        NormalizedRect visualRegion,
+        CancellationToken cancellationToken = default);
 
     void InvalidateFile(string filePath);
 }

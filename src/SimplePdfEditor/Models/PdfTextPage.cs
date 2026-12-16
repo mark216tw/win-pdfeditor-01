@@ -6,5 +6,5 @@ public sealed class PdfTextPage
 
     public string Text { get; init; } = string.Empty;
 
-    public IReadOnlyList<PdfTextCharacter> Characters { get; init; } = [];
+    public PdfTextCharacter[] Characters { get; init; } = [];
 }

@@ -9,22 +9,29 @@ using Windows.Storage.Streams;
 
 namespace Com.Mark.SimplePdfEditor.Services;
 
-public sealed class WinRtPdfRenderService : IPdfRenderService
+public sealed class WinRtPdfRenderService : IPdfRenderService, IDisposable
 {
+    private const int MaxCachedDocuments = 8;
+
     private readonly ConcurrentDictionary<string, PdfDocument> _documentCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly LinkedList<string> _documentLruOrder = new();
     private readonly LinkedList<string> _lruOrder = new();
     private readonly Dictionary<string, (LinkedListNode<string> Node, byte[] Bytes)> _imageCache = new(StringComparer.Ordinal);
     private readonly object _cacheLock = new();
     private readonly SemaphoreSlim _loadSemaphore = new(1, 1);
     private readonly int _cacheCapacity;
     private readonly ILogger<WinRtPdfRenderService> _logger;
+    private readonly IPdfPasswordStore? _passwordStore;
+    private bool _disposed;
 
     public WinRtPdfRenderService(
         IOptions<AppOptions> options,
-        ILogger<WinRtPdfRenderService> logger)
+        ILogger<WinRtPdfRenderService> logger,
+        IPdfPasswordStore? passwordStore = null)
     {
         _cacheCapacity = Math.Max(8, options.Value.RenderCacheCapacity);
         _logger = logger;
+        _passwordStore = passwordStore;
     }
 
     public async Task<byte[]?> RenderPageAsync(
@@ -39,9 +46,10 @@ public sealed class WinRtPdfRenderService : IPdfRenderService
         }
 
         var clampedWidth = Math.Clamp(targetWidthPixels, 80u, 3600u);
+        var useImageCache = clampedWidth > 300u;
         var cacheKey = $"{filePath}|{pageIndex}|{clampedWidth}";
 
-        if (TryGetCached(cacheKey, out var cachedBytes))
+        if (useImageCache && TryGetCached(cacheKey, out var cachedBytes))
         {
             return cachedBytes;
         }
@@ -77,7 +85,11 @@ public sealed class WinRtPdfRenderService : IPdfRenderService
                 .AsTask(cancellationToken)
                 .ConfigureAwait(false);
 
-            AddToCache(cacheKey, buffer);
+            if (useImageCache)
+            {
+                AddToCache(cacheKey, buffer);
+            }
+
             return buffer;
         }
         catch (OperationCanceledException)
@@ -102,6 +114,12 @@ public sealed class WinRtPdfRenderService : IPdfRenderService
 
         lock (_cacheLock)
         {
+            var docNode = _documentLruOrder.Find(filePath);
+            if (docNode is not null)
+            {
+                _documentLruOrder.Remove(docNode);
+            }
+
             var prefix = $"{filePath}|";
             var keysToRemove = _imageCache.Keys
                 .Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
@@ -135,15 +153,60 @@ public sealed class WinRtPdfRenderService : IPdfRenderService
             var storageFile = await StorageFile.GetFileFromPathAsync(filePath)
                 .AsTask(cancellationToken)
                 .ConfigureAwait(false);
-            var loaded = await PdfDocument.LoadFromFileAsync(storageFile)
-                .AsTask(cancellationToken)
-                .ConfigureAwait(false);
+            var password = _passwordStore?.GetPassword(filePath);
+            var loaded = string.IsNullOrEmpty(password)
+                ? await PdfDocument.LoadFromFileAsync(storageFile)
+                    .AsTask(cancellationToken)
+                    .ConfigureAwait(false)
+                : await PdfDocument.LoadFromFileAsync(storageFile, password)
+                    .AsTask(cancellationToken)
+                    .ConfigureAwait(false);
             _documentCache[filePath] = loaded;
+            TouchDocumentLru(filePath);
             return loaded;
         }
         finally
         {
             _loadSemaphore.Release();
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _documentCache.Clear();
+        lock (_cacheLock)
+        {
+            _documentLruOrder.Clear();
+            _imageCache.Clear();
+            _lruOrder.Clear();
+        }
+
+        _loadSemaphore.Dispose();
+    }
+
+    private void TouchDocumentLru(string filePath)
+    {
+        lock (_cacheLock)
+        {
+            var existingNode = _documentLruOrder.Find(filePath);
+            if (existingNode is not null)
+            {
+                _documentLruOrder.Remove(existingNode);
+            }
+
+            _documentLruOrder.AddFirst(filePath);
+            while (_documentLruOrder.Count > MaxCachedDocuments && _documentLruOrder.Last is not null)
+            {
+                var oldestPath = _documentLruOrder.Last.Value;
+                _documentLruOrder.RemoveLast();
+                _documentCache.TryRemove(oldestPath, out _);
+            }
         }
     }
 

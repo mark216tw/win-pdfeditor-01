@@ -29,7 +29,7 @@ public sealed class EditorEnhancementTests
     [InlineData(EditorToolMode.Rectangle, AnnotationStyleFeatures.Color | AnnotationStyleFeatures.Stroke)]
     [InlineData(EditorToolMode.Ellipse, AnnotationStyleFeatures.Color | AnnotationStyleFeatures.Stroke)]
     [InlineData(EditorToolMode.Whiteout, AnnotationStyleFeatures.None)]
-    [InlineData(EditorToolMode.Mosaic, AnnotationStyleFeatures.None)]
+    [InlineData(EditorToolMode.Mosaic, AnnotationStyleFeatures.MosaicIntensity)]
     [InlineData(EditorToolMode.Browse, AnnotationStyleFeatures.None)]
     public void StyleResolver_ToolFeatures_MatchRelevantControls(EditorToolMode mode, AnnotationStyleFeatures expected)
     {
@@ -50,8 +50,14 @@ public sealed class EditorEnhancementTests
             AnnotationStyleFeatures.Color | AnnotationStyleFeatures.Stroke,
             AnnotationStyleResolver.Resolve(EditorToolMode.Browse, AnnotationKind.Rectangle));
         Assert.Equal(
-            AnnotationStyleFeatures.None,
+            AnnotationStyleFeatures.MosaicIntensity,
             AnnotationStyleResolver.Resolve(EditorToolMode.Browse, AnnotationKind.Mosaic));
+        Assert.Equal(
+            AnnotationStyleFeatures.None,
+            AnnotationStyleResolver.Resolve(EditorToolMode.Browse, AnnotationKind.Watermark));
+        Assert.Equal(
+            AnnotationStyleFeatures.None,
+            AnnotationStyleResolver.Resolve(EditorToolMode.Text, AnnotationKind.Watermark));
     }
 
     [Theory]

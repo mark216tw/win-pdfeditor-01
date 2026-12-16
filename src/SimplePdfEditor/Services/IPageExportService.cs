@@ -16,4 +16,11 @@ public interface IPageExportService
     Task PrintAsync(
         IReadOnlyList<Models.PdfPageModel> pages,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<byte[]>> RenderPrintPagesAsync(
+        IReadOnlyList<Models.PdfPageModel> pages,
+        uint widthPixels = 1600,
+        CancellationToken cancellationToken = default);
+
+    void CleanupStaleTempDirectories();
 }

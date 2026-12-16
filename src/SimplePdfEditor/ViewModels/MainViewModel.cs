@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Com.Mark.SimplePdfEditor.Helpers;
 using Com.Mark.SimplePdfEditor.Models;
 using Com.Mark.SimplePdfEditor.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -17,6 +18,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly IPdfTextService _pdfTextService;
     private readonly IAnnotationStore _annotationStore;
     private readonly IPageExportService _pageExportService;
+    private readonly IPdfPasswordStore? _passwordStore;
     private readonly AppOptions _options;
     private readonly ILogger<MainViewModel> _logger;
 
@@ -30,7 +32,8 @@ public sealed partial class MainViewModel : ObservableObject
         IAnnotationStore annotationStore,
         IPageExportService pageExportService,
         IOptions<AppOptions> options,
-        ILogger<MainViewModel> logger)
+        ILogger<MainViewModel> logger,
+        IPdfPasswordStore? passwordStore = null)
     {
         _pdfEditService = pdfEditService;
         _pdfRenderService = pdfRenderService;
@@ -40,6 +43,7 @@ public sealed partial class MainViewModel : ObservableObject
         _pdfTextService = pdfTextService;
         _annotationStore = annotationStore;
         _pageExportService = pageExportService;
+        _passwordStore = passwordStore;
         _options = options.Value;
         _logger = logger;
         StatusMessage = _resourceService.GetString("StatusReady");
@@ -81,12 +85,19 @@ public sealed partial class MainViewModel : ObservableObject
     public partial double SelectedStrokeThickness { get; set; } = 2.5;
 
     [ObservableProperty]
+    public partial double SelectedMosaicBlockSize { get; set; } = MosaicHelper.DefaultBlockSizePoints;
+
+    [ObservableProperty]
     public partial bool IsSidebarOpen { get; set; } = true;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsPageBrowserMode))]
     [NotifyPropertyChangedFor(nameof(IsStandardViewMode))]
     public partial DocumentViewMode ViewMode { get; set; } = DocumentViewMode.Standard;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PageBrowserZoomPercentText))]
+    public partial double PageBrowserZoomFactor { get; set; } = PageBrowserZoomHelper.DefaultZoom;
 
     [ObservableProperty]
     public partial bool IsBusy { get; set; }
@@ -103,6 +114,9 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsInfoBarError { get; set; }
 
+    [ObservableProperty]
+    public partial int InfoBarSequence { get; set; }
+
     public bool HasActiveDocument => ActiveDocument is not null;
 
     public bool IsEmptyState => ActiveDocument is null;
@@ -110,6 +124,8 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsPageBrowserMode => ViewMode == DocumentViewMode.PageBrowser;
 
     public bool IsStandardViewMode => ViewMode == DocumentViewMode.Standard;
+
+    public string PageBrowserZoomPercentText => $"{Math.Round(PageBrowserZoomFactor * 100)}%";
 
     public bool IsBrowseMode => SelectedToolMode == EditorToolMode.Browse;
 
@@ -221,7 +237,13 @@ public sealed partial class MainViewModel : ObservableObject
         await _settingsService.SaveAsync(Settings);
     }
 
-    public async Task<DocumentTabViewModel?> OpenDocumentAsync(string filePath, CancellationToken cancellationToken = default)
+    public Task<DocumentTabViewModel?> OpenDocumentAsync(string filePath, CancellationToken cancellationToken = default) =>
+        OpenDocumentAsync(filePath, passwordPrompt: null, cancellationToken);
+
+    public async Task<DocumentTabViewModel?> OpenDocumentAsync(
+        string filePath,
+        Func<string, bool, Task<string?>>? passwordPrompt,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
         {
@@ -239,7 +261,30 @@ public sealed partial class MainViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            var pages = await _pdfEditService.LoadPagesAsync(filePath, cancellationToken);
+            IReadOnlyList<PdfPageModel>? pages = null;
+            while (pages is null)
+            {
+                try
+                {
+                    pages = await _pdfEditService.LoadPagesAsync(filePath, cancellationToken);
+                }
+                catch (PdfPasswordRequiredException ex) when (passwordPrompt is not null && _passwordStore is not null)
+                {
+                    IsBusy = false;
+                    var password = await passwordPrompt(filePath, ex.IsIncorrectPassword);
+                    if (password is null)
+                    {
+                        _passwordStore.RemovePassword(filePath);
+                        return null;
+                    }
+
+                    _passwordStore.SetPassword(filePath, password);
+                    _pdfRenderService.InvalidateFile(filePath);
+                    _pdfTextService.InvalidateFile(filePath);
+                    IsBusy = true;
+                }
+            }
+
             var restoredEditable = await _annotationStore.ApplyToPagesAsync(filePath, pages, cancellationToken);
             var tab = new DocumentTabViewModel(filePath, pages, _options.DefaultZoom);
             Documents.Add(tab);
@@ -285,14 +330,8 @@ public sealed partial class MainViewModel : ObservableObject
             _pdfRenderService.InvalidateFile(outputPath);
             _pdfTextService.InvalidateFile(outputPath);
 
-            if (flatten)
-            {
-                _annotationStore.DeleteSidecar(outputPath);
-            }
-            else
-            {
-                await _annotationStore.SaveAsync(outputPath, pagesToSave, cancellationToken);
-            }
+            // 可編輯標註已直接內嵌於 PDF 檔案中，清理舊版旁檔避免重複與不同步
+            _annotationStore.DeleteSidecar(outputPath);
 
             if (!updateDocument)
             {
@@ -312,7 +351,11 @@ public sealed partial class MainViewModel : ObservableObject
 
             document.MarkSaved(outputPath, reloadedPages);
             AddRecentFile(outputPath);
-            ShowInfo(_resourceService.GetString(flatten ? "StatusSavedFlattened" : "StatusSavedEditable"));
+            var hasAnnotations = pagesToSave.Any(p => p.Annotations.Count > 0);
+            var savedMessageKey = flatten
+                ? "StatusSavedFlattened"
+                : hasAnnotations ? "StatusSavedEditableShareHint" : "StatusSavedEditable";
+            ShowInfo(_resourceService.GetString(savedMessageKey));
             StatusMessage = $"{document.FileName}（{_resourceService.GetString("StatusSaved")}）";
             return true;
         }
@@ -426,6 +469,41 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    public async Task<IReadOnlyList<byte[]>?> RenderPrintPagesAsync(
+        bool allPages,
+        CancellationToken cancellationToken = default)
+    {
+        var document = ActiveDocument;
+        if (document is null)
+        {
+            return null;
+        }
+
+        var pages = allPages
+            ? document.GetPageModels()
+            : document.SelectedPage is not null ? [document.SelectedPage.Model] : [];
+        if (pages.Count == 0)
+        {
+            return null;
+        }
+
+        IsBusy = true;
+        try
+        {
+            return await _pageExportService.RenderPrintPagesAsync(pages, cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "準備列印頁面影像失敗。");
+            ShowError(_resourceService.Format("ErrorPrintFailed", ex.Message));
+            return null;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     public async Task<bool> PrintAsync(bool allPages, CancellationToken cancellationToken = default)
     {
         var document = ActiveDocument;
@@ -525,6 +603,13 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         Documents.RemoveAt(index);
+        if (!string.IsNullOrWhiteSpace(document.FilePath)
+            && !Documents.Any(d => string.Equals(d.FilePath, document.FilePath, StringComparison.OrdinalIgnoreCase)))
+        {
+            _passwordStore?.RemovePassword(document.FilePath);
+            _pdfRenderService.InvalidateFile(document.FilePath);
+            _pdfTextService.InvalidateFile(document.FilePath);
+        }
         if (ActiveDocument == document)
         {
             ActiveDocument = Documents.Count > 0
@@ -546,7 +631,12 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        EnsureStandardViewMode();
+        if (IsPageBrowserMode)
+        {
+            PageBrowserZoomFactor = PageBrowserZoomHelper.ZoomIn(PageBrowserZoomFactor);
+            return;
+        }
+
         ActiveDocument.ZoomFactor = Math.Min(_options.MaxZoom, Math.Round(ActiveDocument.ZoomFactor + _options.ZoomStep, 2));
     }
 
@@ -557,7 +647,12 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        EnsureStandardViewMode();
+        if (IsPageBrowserMode)
+        {
+            PageBrowserZoomFactor = PageBrowserZoomHelper.ZoomOut(PageBrowserZoomFactor);
+            return;
+        }
+
         ActiveDocument.ZoomFactor = Math.Max(_options.MinZoom, Math.Round(ActiveDocument.ZoomFactor - _options.ZoomStep, 2));
     }
 
@@ -568,16 +663,13 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        EnsureStandardViewMode();
-        ActiveDocument.ZoomFactor = _options.DefaultZoom;
-    }
-
-    private void EnsureStandardViewMode()
-    {
-        if (ViewMode == DocumentViewMode.PageBrowser)
+        if (IsPageBrowserMode)
         {
-            ViewMode = DocumentViewMode.Standard;
+            PageBrowserZoomFactor = PageBrowserZoomHelper.DefaultZoom;
+            return;
         }
+
+        ActiveDocument.ZoomFactor = _options.DefaultZoom;
     }
 
     public void ShowInfo(string message)
@@ -585,6 +677,7 @@ public sealed partial class MainViewModel : ObservableObject
         InfoBarMessage = message;
         IsInfoBarError = false;
         IsInfoBarOpen = true;
+        InfoBarSequence++;
     }
 
     public void ShowError(string message)
@@ -592,6 +685,7 @@ public sealed partial class MainViewModel : ObservableObject
         InfoBarMessage = message;
         IsInfoBarError = true;
         IsInfoBarOpen = true;
+        InfoBarSequence++;
     }
 
     public void CloseNotification()

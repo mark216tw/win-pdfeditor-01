@@ -7,21 +7,24 @@ using UglyToad.PdfPig.Content;
 
 namespace Com.Mark.SimplePdfEditor.Services;
 
-public sealed class PdfTextService : IPdfTextService
+public sealed class PdfTextService : IPdfTextService, IDisposable
 {
-    private const int MaxCachedDocuments = 4;
-    private const int SnippetRadius = 28;
+    private const int MaxCachedPages = 256;
 
     private readonly ILogger<PdfTextService> _logger;
+    private readonly IPdfPasswordStore? _passwordStore;
     private readonly SemaphoreSlim _extractLock = new(1, 1);
     private readonly object _cacheLock = new();
-    private readonly Dictionary<string, (long Length, long LastWriteTicks, PdfTextDocument Document)> _cache =
-        new(StringComparer.OrdinalIgnoreCase);
-    private readonly LinkedList<string> _lruOrder = new();
+    private readonly Dictionary<PageCacheKey, CachedPageEntry> _pageCache = new();
+    private readonly LinkedList<PageCacheKey> _lruOrder = new();
+    private bool _disposed;
 
-    public PdfTextService(ILogger<PdfTextService> logger)
+    public PdfTextService(
+        ILogger<PdfTextService> logger,
+        IPdfPasswordStore? passwordStore = null)
     {
         _logger = logger;
+        _passwordStore = passwordStore;
     }
 
     public async Task<IReadOnlyList<PdfSearchMatch>> SearchAsync(
@@ -37,7 +40,47 @@ public sealed class PdfTextService : IPdfTextService
         }
 
         var matches = new List<PdfSearchMatch>();
-        var documentCache = new Dictionary<string, PdfTextDocument>(StringComparer.OrdinalIgnoreCase);
+
+        // 依來源檔分組找出尚未快取的頁碼，同一來源檔只開啟一次 PdfDocument
+        var missingByFile = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
+        var fileStamps = new Dictionary<string, (long Length, long LastWriteTicks)>(StringComparer.OrdinalIgnoreCase);
+
+        for (var i = 0; i < pages.Count; i++)
+        {
+            var pageModel = pages[i];
+            if (pageModel.IsBlankPage || string.IsNullOrWhiteSpace(pageModel.SourceFilePath))
+            {
+                continue;
+            }
+
+            var sourcePath = pageModel.SourceFilePath;
+            if (!fileStamps.TryGetValue(sourcePath, out var stamp))
+            {
+                if (!TryGetFileStamp(sourcePath, out stamp))
+                {
+                    continue;
+                }
+
+                fileStamps[sourcePath] = stamp;
+            }
+
+            if (!TryGetCachedPage(sourcePath, pageModel.SourcePageIndex, stamp.Length, stamp.LastWriteTicks, out _))
+            {
+                if (!missingByFile.TryGetValue(sourcePath, out var set))
+                {
+                    set = [];
+                    missingByFile[sourcePath] = set;
+                }
+
+                set.Add(pageModel.SourcePageIndex);
+            }
+        }
+
+        foreach (var (sourcePath, missingPageIndices) in missingByFile)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await ExtractPagesBatchAsync(sourcePath, missingPageIndices, cancellationToken).ConfigureAwait(false);
+        }
 
         for (var pageIndex = 0; pageIndex < pages.Count; pageIndex++)
         {
@@ -48,47 +91,28 @@ public sealed class PdfTextService : IPdfTextService
                 continue;
             }
 
-            var sourcePath = pageModel.SourceFilePath;
-            if (!documentCache.TryGetValue(sourcePath, out var textDocument))
-            {
-                textDocument = await GetOrExtractAsync(sourcePath, cancellationToken).ConfigureAwait(false);
-                documentCache[sourcePath] = textDocument;
-            }
-
-            if (pageModel.SourcePageIndex < 0 || pageModel.SourcePageIndex >= textDocument.Pages.Count)
+            if (!fileStamps.TryGetValue(pageModel.SourceFilePath, out var stamp))
             {
                 continue;
             }
 
-            var textPage = textDocument.Pages[pageModel.SourcePageIndex];
-            if (string.IsNullOrEmpty(textPage.Text) || textPage.Characters.Count == 0)
+            if (!TryGetCachedPage(
+                    pageModel.SourceFilePath,
+                    pageModel.SourcePageIndex,
+                    stamp.Length,
+                    stamp.LastWriteTicks,
+                    out var textPage))
             {
                 continue;
             }
 
-            var searchIndex = 0;
-            while (searchIndex < textPage.Text.Length)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var foundIndex = textPage.Text.IndexOf(trimmedQuery, searchIndex, StringComparison.OrdinalIgnoreCase);
-                if (foundIndex < 0)
-                {
-                    break;
-                }
-
-                var rects = BuildMatchRects(textPage, foundIndex, trimmedQuery.Length, pageModel.RotationDegrees);
-                if (rects.Count > 0)
-                {
-                    matches.Add(new PdfSearchMatch
-                    {
-                        PageIndex = pageIndex,
-                        Snippet = BuildSnippet(textPage.Text, foundIndex, trimmedQuery.Length),
-                        Rects = rects
-                    });
-                }
-
-                searchIndex = foundIndex + Math.Max(1, trimmedQuery.Length);
-            }
+            PdfTextSearchHelper.CollectMatches(
+                textPage,
+                pageIndex,
+                pageModel.RotationDegrees,
+                trimmedQuery,
+                matches,
+                cancellationToken);
         }
 
         return matches;
@@ -102,10 +126,33 @@ public sealed class PdfTextService : IPdfTextService
             return string.Empty;
         }
 
-        var document = await GetOrExtractAsync(page.SourceFilePath, cancellationToken).ConfigureAwait(false);
-        return page.SourcePageIndex >= 0 && page.SourcePageIndex < document.Pages.Count
-            ? document.Pages[page.SourcePageIndex].Text
-            : string.Empty;
+        var textPage = await GetOrExtractPageAsync(page.SourceFilePath, page.SourcePageIndex, cancellationToken)
+            .ConfigureAwait(false);
+        return textPage?.Text ?? string.Empty;
+    }
+
+    public async Task<string> GetTextInRegionAsync(
+        PdfPageModel page,
+        NormalizedRect visualRegion,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        if (page.IsBlankPage
+            || string.IsNullOrWhiteSpace(page.SourceFilePath)
+            || visualRegion.Width <= 0.0005
+            || visualRegion.Height <= 0.0005)
+        {
+            return string.Empty;
+        }
+
+        var textPage = await GetOrExtractPageAsync(page.SourceFilePath, page.SourcePageIndex, cancellationToken)
+            .ConfigureAwait(false);
+        if (textPage is null)
+        {
+            return string.Empty;
+        }
+
+        return PdfTextSearchHelper.ExtractTextInRegion(textPage, visualRegion, page.RotationDegrees);
     }
 
     public void InvalidateFile(string filePath)
@@ -117,82 +164,106 @@ public sealed class PdfTextService : IPdfTextService
 
         lock (_cacheLock)
         {
-            if (_cache.Remove(filePath, out var entry))
+            var keysToRemove = _pageCache.Keys
+                .Where(k => string.Equals(k.FilePath, filePath, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            foreach (var key in keysToRemove)
             {
-                var node = _lruOrder.Find(filePath);
-                if (node is not null)
+                if (_pageCache.Remove(key, out var entry))
                 {
-                    _lruOrder.Remove(node);
+                    _lruOrder.Remove(entry.Node);
                 }
             }
         }
     }
 
-    private async Task<PdfTextDocument> GetOrExtractAsync(string filePath, CancellationToken cancellationToken)
+    public void Dispose()
     {
-        if (!File.Exists(filePath))
+        if (_disposed)
         {
-            return new PdfTextDocument { FilePath = filePath };
+            return;
         }
 
-        var info = new FileInfo(filePath);
-        var length = info.Length;
-        var lastWriteTicks = info.LastWriteTimeUtc.Ticks;
-
+        _disposed = true;
         lock (_cacheLock)
         {
-            if (_cache.TryGetValue(filePath, out var cached)
-                && cached.Length == length
-                && cached.LastWriteTicks == lastWriteTicks)
-            {
-                var node = _lruOrder.Find(filePath);
-                if (node is not null)
-                {
-                    _lruOrder.Remove(node);
-                    _lruOrder.AddFirst(node);
-                }
+            _pageCache.Clear();
+            _lruOrder.Clear();
+        }
 
-                return cached.Document;
-            }
+        _extractLock.Dispose();
+    }
+
+    private async Task<PdfTextPage?> GetOrExtractPageAsync(
+        string filePath,
+        int sourcePageIndex,
+        CancellationToken cancellationToken)
+    {
+        if (sourcePageIndex < 0 || !TryGetFileStamp(filePath, out var stamp))
+        {
+            return null;
+        }
+
+        if (TryGetCachedPage(filePath, sourcePageIndex, stamp.Length, stamp.LastWriteTicks, out var cached))
+        {
+            return cached;
+        }
+
+        await ExtractPagesBatchAsync(filePath, [sourcePageIndex], cancellationToken).ConfigureAwait(false);
+        return TryGetCachedPage(filePath, sourcePageIndex, stamp.Length, stamp.LastWriteTicks, out var extracted)
+            ? extracted
+            : null;
+    }
+
+    private async Task ExtractPagesBatchAsync(
+        string filePath,
+        IEnumerable<int> pageIndices,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetFileStamp(filePath, out var stamp))
+        {
+            return;
         }
 
         await _extractLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            lock (_cacheLock)
+            var toExtract = new List<int>();
+            foreach (var pageIndex in pageIndices)
             {
-                if (_cache.TryGetValue(filePath, out var cached)
-                    && cached.Length == length
-                    && cached.LastWriteTicks == lastWriteTicks)
+                if (pageIndex >= 0
+                    && !TryGetCachedPage(filePath, pageIndex, stamp.Length, stamp.LastWriteTicks, out _))
                 {
-                    return cached.Document;
+                    toExtract.Add(pageIndex);
                 }
             }
 
-            var document = await Task.Run(
-                () => ExtractDocument(filePath, cancellationToken),
+            if (toExtract.Count == 0)
+            {
+                return;
+            }
+
+            var extractedPages = await Task.Run(
+                () => ExtractSpecificPages(filePath, toExtract, cancellationToken),
                 cancellationToken).ConfigureAwait(false);
 
-            info.Refresh();
-            lock (_cacheLock)
+            if (!TryGetFileStamp(filePath, out var latestStamp))
             {
-                _cache[filePath] = (info.Length, info.LastWriteTimeUtc.Ticks, document);
-                var existingNode = _lruOrder.Find(filePath);
-                if (existingNode is not null)
-                {
-                    _lruOrder.Remove(existingNode);
-                }
-
-                _lruOrder.AddFirst(filePath);
-                while (_cache.Count > MaxCachedDocuments && _lruOrder.Last is not null)
-                {
-                    var oldestKey = _lruOrder.Last.Value;
-                    _lruOrder.RemoveLast();
-                    _cache.Remove(oldestKey);
-                }
+                latestStamp = stamp;
             }
 
-            return document;
+            lock (_cacheLock)
+            {
+                foreach (var textPage in extractedPages)
+                {
+                    AddOrUpdateCacheLocked(
+                        new PageCacheKey(filePath, textPage.PageIndex),
+                        latestStamp.Length,
+                        latestStamp.LastWriteTicks,
+                        textPage);
+                }
+            }
         }
         finally
         {
@@ -200,20 +271,31 @@ public sealed class PdfTextService : IPdfTextService
         }
     }
 
-    private PdfTextDocument ExtractDocument(string filePath, CancellationToken cancellationToken)
+    private List<PdfTextPage> ExtractSpecificPages(
+        string filePath,
+        List<int> pageIndices,
+        CancellationToken cancellationToken)
     {
+        var results = new List<PdfTextPage>(pageIndices.Count);
         try
         {
-            using var pdf = PdfDocument.Open(filePath);
-            var pages = new List<PdfTextPage>(pdf.NumberOfPages);
-            for (var pageNumber = 1; pageNumber <= pdf.NumberOfPages; pageNumber++)
+            var password = _passwordStore?.GetPassword(filePath);
+            using var pdf = string.IsNullOrEmpty(password)
+                ? PdfDocument.Open(filePath)
+                : PdfDocument.Open(filePath, new ParsingOptions { Password = password });
+
+            foreach (var pageIndex in pageIndices)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var page = pdf.GetPage(pageNumber);
-                pages.Add(ExtractPage(page, pageNumber - 1));
-            }
+                var pageNumber = pageIndex + 1;
+                if (pageNumber < 1 || pageNumber > pdf.NumberOfPages)
+                {
+                    continue;
+                }
 
-            return new PdfTextDocument { FilePath = filePath, Pages = pages };
+                var page = pdf.GetPage(pageNumber);
+                results.Add(ExtractPage(page, pageIndex));
+            }
         }
         catch (OperationCanceledException)
         {
@@ -222,18 +304,20 @@ public sealed class PdfTextService : IPdfTextService
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "擷取 PDF 文字層失敗：{FilePath}", filePath);
-            return new PdfTextDocument { FilePath = filePath };
         }
+
+        return results;
     }
 
     private static PdfTextPage ExtractPage(Page page, int pageIndex)
     {
         var width = page.Width > 0 ? page.Width : 595.0;
         var height = page.Height > 0 ? page.Height : 842.0;
-        var textBuilder = new StringBuilder();
-        var characters = new List<PdfTextCharacter>();
+        var letters = page.Letters;
+        var textBuilder = new StringBuilder(letters.Count);
+        var characters = new List<PdfTextCharacter>(letters.Count);
 
-        foreach (var letter in page.Letters)
+        foreach (var letter in letters)
         {
             var value = letter.Value;
             if (string.IsNullOrEmpty(value))
@@ -246,20 +330,15 @@ public sealed class PdfTextService : IPdfTextService
             var right = Math.Clamp(box.Right / width, 0.0, 1.0);
             var top = Math.Clamp(1.0 - (box.Top / height), 0.0, 1.0);
             var bottom = Math.Clamp(1.0 - (box.Bottom / height), 0.0, 1.0);
-            var rect = new NormalizedRect(
-                Math.Min(left, right),
-                Math.Min(top, bottom),
-                Math.Abs(right - left),
-                Math.Abs(bottom - top));
+            var rx = (float)Math.Min(left, right);
+            var ry = (float)Math.Min(top, bottom);
+            var rw = (float)Math.Abs(right - left);
+            var rh = (float)Math.Abs(bottom - top);
 
             foreach (var character in value)
             {
                 textBuilder.Append(character);
-                characters.Add(new PdfTextCharacter
-                {
-                    Value = character.ToString(),
-                    Bounds = rect
-                });
+                characters.Add(new PdfTextCharacter(character, rx, ry, rw, rh));
             }
         }
 
@@ -267,103 +346,92 @@ public sealed class PdfTextService : IPdfTextService
         {
             PageIndex = pageIndex,
             Text = textBuilder.ToString(),
-            Characters = characters
+            Characters = [.. characters]
         };
     }
 
-    private static IReadOnlyList<NormalizedRect> BuildMatchRects(
-        PdfTextPage textPage,
-        int startIndex,
-        int length,
-        int rotationDegrees)
+    private bool TryGetCachedPage(
+        string filePath,
+        int pageIndex,
+        long length,
+        long lastWriteTicks,
+        out PdfTextPage page)
     {
-        var rects = new List<NormalizedRect>();
-        var endIndex = Math.Min(textPage.Text.Length, startIndex + length);
-        var count = Math.Min(endIndex, textPage.Characters.Count);
-
-        for (var i = Math.Max(0, startIndex); i < count; i++)
+        var key = new PageCacheKey(filePath, pageIndex);
+        lock (_cacheLock)
         {
-            var bounds = textPage.Characters[i].Bounds;
-            if (bounds.Width <= 0 || bounds.Height <= 0)
+            if (_pageCache.TryGetValue(key, out var entry)
+                && entry.Length == length
+                && entry.LastWriteTicks == lastWriteTicks)
             {
-                continue;
-            }
-
-            var visual = MosaicRegionHelper.ToVisualRect(
-                bounds.X,
-                bounds.Y,
-                bounds.Width,
-                bounds.Height,
-                rotationDegrees);
-
-            if (visual.Width > 0 && visual.Height > 0)
-            {
-                rects.Add(visual);
+                _lruOrder.Remove(entry.Node);
+                _lruOrder.AddFirst(entry.Node);
+                page = entry.Page;
+                return true;
             }
         }
 
-        return MergeRects(rects);
+        page = null!;
+        return false;
     }
 
-    private static IReadOnlyList<NormalizedRect> MergeRects(List<NormalizedRect> rects)
+    private void AddOrUpdateCacheLocked(
+        PageCacheKey key,
+        long length,
+        long lastWriteTicks,
+        PdfTextPage page)
     {
-        if (rects.Count <= 1)
+        if (_pageCache.TryGetValue(key, out var existing))
         {
-            return rects;
+            _lruOrder.Remove(existing.Node);
+            _lruOrder.AddFirst(existing.Node);
+            _pageCache[key] = new CachedPageEntry(existing.Node, length, lastWriteTicks, page);
+            return;
         }
 
-        var ordered = rects
-            .OrderBy(r => Math.Round(r.Y, 2))
-            .ThenBy(r => r.X)
-            .ToList();
-        var merged = new List<NormalizedRect>();
+        var node = _lruOrder.AddFirst(key);
+        _pageCache[key] = new CachedPageEntry(node, length, lastWriteTicks, page);
 
-        foreach (var rect in ordered)
+        while (_pageCache.Count > MaxCachedPages && _lruOrder.Last is not null)
         {
-            if (merged.Count == 0)
-            {
-                merged.Add(rect);
-                continue;
-            }
-
-            var last = merged[^1];
-            var sameLine = Math.Abs(rect.Y - last.Y) <= Math.Max(rect.Height, last.Height) * 0.6;
-            var horizontalGap = rect.X - (last.X + last.Width);
-            if (sameLine && horizontalGap <= 0.03 && horizontalGap >= -0.05)
-            {
-                var left = Math.Min(last.X, rect.X);
-                var top = Math.Min(last.Y, rect.Y);
-                var right = Math.Max(last.X + last.Width, rect.X + rect.Width);
-                var bottom = Math.Max(last.Y + last.Height, rect.Y + rect.Height);
-                merged[^1] = new NormalizedRect(left, top, right - left, bottom - top);
-            }
-            else
-            {
-                merged.Add(rect);
-            }
+            var oldestKey = _lruOrder.Last.Value;
+            _lruOrder.RemoveLast();
+            _pageCache.Remove(oldestKey);
         }
-
-        return merged;
     }
 
-    private static string BuildSnippet(string text, int matchIndex, int matchLength)
+    private static bool TryGetFileStamp(string filePath, out (long Length, long LastWriteTicks) stamp)
     {
-        var snippetStart = Math.Max(0, matchIndex - SnippetRadius);
-        var snippetEnd = Math.Min(text.Length, matchIndex + matchLength + SnippetRadius);
-        var snippet = text[snippetStart..snippetEnd]
-            .Replace('\r', ' ')
-            .Replace('\n', ' ')
-            .Replace('\t', ' ');
-        if (snippetStart > 0)
+        if (!File.Exists(filePath))
         {
-            snippet = "…" + snippet;
+            stamp = default;
+            return false;
         }
 
-        if (snippetEnd < text.Length)
-        {
-            snippet += "…";
-        }
-
-        return snippet;
+        var info = new FileInfo(filePath);
+        stamp = (info.Length, info.LastWriteTimeUtc.Ticks);
+        return true;
     }
+
+    private readonly struct PageCacheKey(string filePath, int pageIndex) : IEquatable<PageCacheKey>
+    {
+        public string FilePath { get; } = filePath;
+
+        public int PageIndex { get; } = pageIndex;
+
+        public bool Equals(PageCacheKey other) =>
+            PageIndex == other.PageIndex
+            && string.Equals(FilePath, other.FilePath, StringComparison.OrdinalIgnoreCase);
+
+        public override bool Equals(object? obj) => obj is PageCacheKey other && Equals(other);
+
+        public override int GetHashCode() =>
+            HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(FilePath), PageIndex);
+    }
+
+    private sealed record CachedPageEntry(
+        LinkedListNode<PageCacheKey> Node,
+        long Length,
+        long LastWriteTicks,
+        PdfTextPage Page);
 }

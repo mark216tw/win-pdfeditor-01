@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Com.Mark.SimplePdfEditor.Helpers;
 using Com.Mark.SimplePdfEditor.Models;
 using Com.Mark.SimplePdfEditor.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -8,6 +9,7 @@ namespace Com.Mark.SimplePdfEditor.ViewModels;
 public sealed partial class DocumentTabViewModel : ObservableObject
 {
     private readonly UndoRedoManager _undoRedo = new();
+    private readonly List<PdfPageModel> _pageSnapshots = [];
 
     public DocumentTabViewModel(string filePath, IReadOnlyList<PdfPageModel> initialPages, double defaultZoom)
     {
@@ -81,6 +83,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         RecordHistory();
         SelectedPage.Model.RotationDegrees = ((SelectedPage.Model.RotationDegrees + deltaDegrees) % 360 + 360) % 360;
         SelectedPage.NotifyRotationChanged();
+        RefreshPageSnapshot(SelectedPageIndex);
         MarkDirty();
     }
 
@@ -90,6 +93,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         var insertIndex = SelectedPageIndex >= 0 ? SelectedPageIndex + 1 : Pages.Count;
         var blankModel = new PdfPageModel();
         Pages.Insert(insertIndex, new PageThumbnailViewModel(blankModel, insertIndex + 1));
+        _pageSnapshots.Insert(insertIndex, blankModel.Clone());
         RenumberPages();
         SelectedPageIndex = insertIndex;
         MarkDirty();
@@ -106,6 +110,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         RecordHistory();
         var removeIndex = SelectedPageIndex;
         Pages.RemoveAt(removeIndex);
+        _pageSnapshots.RemoveAt(removeIndex);
         RenumberPages();
         SelectedPageIndex = Math.Min(removeIndex, Pages.Count - 1);
         MarkDirty();
@@ -124,6 +129,9 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
         RecordHistory();
         Pages.Move(currentIndex, targetIndex);
+        var movedSnapshot = _pageSnapshots[currentIndex];
+        _pageSnapshots.RemoveAt(currentIndex);
+        _pageSnapshots.Insert(targetIndex, movedSnapshot);
         RenumberPages();
         SelectedPageIndex = targetIndex;
         MarkDirty();
@@ -145,6 +153,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
             var page = Pages[index];
             page.Model.RotationDegrees = ((page.Model.RotationDegrees + deltaDegrees) % 360 + 360) % 360;
             page.NotifyRotationChanged();
+            RefreshPageSnapshot(index);
         }
 
         MarkDirty();
@@ -164,6 +173,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         for (var i = indices.Count - 1; i >= 0; i--)
         {
             Pages.RemoveAt(indices[i]);
+            _pageSnapshots.RemoveAt(indices[i]);
         }
 
         RenumberPages();
@@ -184,10 +194,12 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         var indexSet = indices.ToHashSet();
         RecordHistory();
         var rebuilt = new List<PageThumbnailViewModel>(Pages.Count + indices.Count);
+        var rebuiltSnapshots = new List<PdfPageModel>(Pages.Count + indices.Count);
         var firstDuplicateIndex = -1;
         for (var i = 0; i < Pages.Count; i++)
         {
             rebuilt.Add(Pages[i]);
+            rebuiltSnapshots.Add(_pageSnapshots[i]);
             if (!indexSet.Contains(i))
             {
                 continue;
@@ -198,7 +210,9 @@ public sealed partial class DocumentTabViewModel : ObservableObject
                 firstDuplicateIndex = rebuilt.Count;
             }
 
-            rebuilt.Add(new PageThumbnailViewModel(Pages[i].Model.Clone(newIdentity: true), rebuilt.Count + 1));
+            var duplicatedModel = Pages[i].Model.Clone(newIdentity: true);
+            rebuilt.Add(new PageThumbnailViewModel(duplicatedModel, rebuilt.Count + 1));
+            rebuiltSnapshots.Add(duplicatedModel.Clone());
         }
 
         Pages.Clear();
@@ -206,6 +220,9 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         {
             Pages.Add(page);
         }
+
+        _pageSnapshots.Clear();
+        _pageSnapshots.AddRange(rebuiltSnapshots);
 
         RenumberPages();
         SelectedPageIndex = firstDuplicateIndex >= 0 ? firstDuplicateIndex : Math.Clamp(SelectedPageIndex, 0, Pages.Count - 1);
@@ -219,6 +236,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         var insertIndex = pageIndex >= 0 && pageIndex < Pages.Count ? pageIndex + 1 : Pages.Count;
         var blankModel = new PdfPageModel();
         Pages.Insert(insertIndex, new PageThumbnailViewModel(blankModel, insertIndex + 1));
+        _pageSnapshots.Insert(insertIndex, blankModel.Clone());
         RenumberPages();
         SelectedPageIndex = insertIndex;
         MarkDirty();
@@ -229,6 +247,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(previousPages);
         _undoRedo.Record(new DocumentSnapshot(previousPages, previousSelectedIndex));
+        SyncSnapshotsFromCurrentOrder();
         RenumberPages();
         SelectedPageIndex = Math.Clamp(SelectedPageIndex, 0, Math.Max(0, Pages.Count - 1));
         MarkDirty();
@@ -264,6 +283,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
         RecordHistory();
         Pages[pageIndex].Model.Annotations.Add(annotation);
+        RefreshPageSnapshot(pageIndex);
         MarkDirty();
     }
 
@@ -287,6 +307,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
         RecordHistory();
         Pages[pageIndex].Model.Annotations.Remove(existing);
+        RefreshPageSnapshot(pageIndex);
         MarkDirty();
         return true;
     }
@@ -308,6 +329,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
         RecordHistory();
         updateAction(existing);
+        RefreshPageSnapshot(pageIndex);
         MarkDirty();
         return true;
     }
@@ -321,39 +343,188 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
         RecordHistory();
         SelectedPage.Model.Annotations.Clear();
+        RefreshPageSnapshot(SelectedPageIndex);
         MarkDirty();
         return true;
     }
 
     public void AddWatermark(string text, string colorHex, bool applyToAllPages)
     {
-        if (string.IsNullOrWhiteSpace(text) || Pages.Count == 0)
+        AddWatermark(new WatermarkOptions
+        {
+            Text = text,
+            ColorHex = colorHex,
+            ApplyToAllPages = applyToAllPages
+        });
+    }
+
+    public void AddWatermark(WatermarkOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (string.IsNullOrWhiteSpace(options.Text) || Pages.Count == 0)
         {
             return;
         }
 
         RecordHistory();
-        IEnumerable<PageThumbnailViewModel> targetPages = applyToAllPages
-            ? Pages
-            : SelectedPage is not null ? [SelectedPage] : [];
-
-        foreach (var page in targetPages)
+        Guid? groupId = options.ApplyToAllPages && Pages.Count > 1 ? Guid.NewGuid() : null;
+        if (options.ApplyToAllPages)
         {
-            page.Model.Annotations.Add(new PageAnnotation
+            for (var i = 0; i < Pages.Count; i++)
             {
-                Kind = AnnotationKind.Watermark,
-                NormalizedX = 0.15,
-                NormalizedY = 0.42,
-                NormalizedWidth = 0.70,
-                NormalizedHeight = 0.16,
-                Text = text.Trim(),
-                FontSize = 44.0,
-                ColorHex = colorHex,
-                Opacity = 0.3
-            });
+                Pages[i].Model.Annotations.Add(CreateWatermarkAnnotation(options, groupId));
+                RefreshPageSnapshot(i);
+            }
+        }
+        else if (SelectedPageIndex >= 0 && SelectedPageIndex < Pages.Count)
+        {
+            Pages[SelectedPageIndex].Model.Annotations.Add(CreateWatermarkAnnotation(options, groupId));
+            RefreshPageSnapshot(SelectedPageIndex);
         }
 
         MarkDirty();
+    }
+
+    public bool UpdateWatermark(int pageIndex, Guid annotationId, WatermarkOptions options, bool applyToGroup = false)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (pageIndex < 0 || pageIndex >= Pages.Count || string.IsNullOrWhiteSpace(options.Text))
+        {
+            return false;
+        }
+
+        var existing = Pages[pageIndex].Model.Annotations.FirstOrDefault(a => a.Id == annotationId);
+        if (existing is null || existing.Kind != AnnotationKind.Watermark)
+        {
+            return false;
+        }
+
+        RecordHistory();
+        if (applyToGroup && existing.GroupId is { } groupId)
+        {
+            for (var i = 0; i < Pages.Count; i++)
+            {
+                var updatedAny = false;
+                foreach (var annotation in Pages[i].Model.Annotations)
+                {
+                    if (annotation.Kind == AnnotationKind.Watermark && annotation.GroupId == groupId)
+                    {
+                        ApplyWatermarkOptions(annotation, options);
+                        updatedAny = true;
+                    }
+                }
+
+                if (updatedAny)
+                {
+                    RefreshPageSnapshot(i);
+                }
+            }
+        }
+        else
+        {
+            ApplyWatermarkOptions(existing, options);
+            RefreshPageSnapshot(pageIndex);
+        }
+
+        MarkDirty();
+        return true;
+    }
+
+    public int CountWatermarksInGroup(Guid? groupId)
+    {
+        if (groupId is null)
+        {
+            return 0;
+        }
+
+        var count = 0;
+        foreach (var page in Pages)
+        {
+            count += page.Model.Annotations.Count(a => a.Kind == AnnotationKind.Watermark && a.GroupId == groupId);
+        }
+
+        return count;
+    }
+
+    public bool RemoveWatermarkGroup(Guid groupId)
+    {
+        var affectedPages = new List<int>();
+        for (var i = 0; i < Pages.Count; i++)
+        {
+            if (Pages[i].Model.Annotations.Any(a => a.Kind == AnnotationKind.Watermark && a.GroupId == groupId))
+            {
+                affectedPages.Add(i);
+            }
+        }
+
+        if (affectedPages.Count == 0)
+        {
+            return false;
+        }
+
+        RecordHistory();
+        foreach (var pageIndex in affectedPages)
+        {
+            Pages[pageIndex].Model.Annotations.RemoveAll(a => a.Kind == AnnotationKind.Watermark && a.GroupId == groupId);
+            RefreshPageSnapshot(pageIndex);
+        }
+
+        MarkDirty();
+        return true;
+    }
+
+    private static PageAnnotation CreateWatermarkAnnotation(WatermarkOptions options, Guid? groupId)
+    {
+        var position = options.Position == WatermarkPosition.KeepCurrent ? WatermarkPosition.Center : options.Position;
+        var bounds = WatermarkLayoutHelper.GetNormalizedBounds(position, options.IsTiled);
+        return new PageAnnotation
+        {
+            Kind = AnnotationKind.Watermark,
+            NormalizedX = bounds.X,
+            NormalizedY = bounds.Y,
+            NormalizedWidth = bounds.Width,
+            NormalizedHeight = bounds.Height,
+            Text = options.Text.Trim(),
+            FontSize = WatermarkLayoutHelper.ClampFontSize(options.FontSize),
+            IsBold = options.IsBold,
+            ColorHex = options.ColorHex,
+            Opacity = WatermarkLayoutHelper.ClampOpacity(options.Opacity),
+            RotationDegrees = WatermarkLayoutHelper.ClampRotation(options.RotationDegrees),
+            IsTiled = options.IsTiled,
+            GroupId = groupId
+        };
+    }
+
+    private static void ApplyWatermarkOptions(PageAnnotation target, WatermarkOptions options)
+    {
+        var wasTiled = target.IsTiled;
+        target.Text = options.Text.Trim();
+        target.ColorHex = options.ColorHex;
+        target.FontSize = WatermarkLayoutHelper.ClampFontSize(options.FontSize);
+        target.IsBold = options.IsBold;
+        target.Opacity = WatermarkLayoutHelper.ClampOpacity(options.Opacity);
+        target.RotationDegrees = WatermarkLayoutHelper.ClampRotation(options.RotationDegrees);
+        target.IsTiled = options.IsTiled;
+
+        if (options.IsTiled)
+        {
+            var tiledBounds = WatermarkLayoutHelper.GetNormalizedBounds(WatermarkPosition.Center, isTiled: true);
+            target.NormalizedX = tiledBounds.X;
+            target.NormalizedY = tiledBounds.Y;
+            target.NormalizedWidth = tiledBounds.Width;
+            target.NormalizedHeight = tiledBounds.Height;
+        }
+        else if (options.Position != WatermarkPosition.KeepCurrent || wasTiled)
+        {
+            var effectivePosition = options.Position == WatermarkPosition.KeepCurrent
+                ? WatermarkPosition.Center
+                : options.Position;
+            var bounds = WatermarkLayoutHelper.GetNormalizedBounds(effectivePosition, isTiled: false);
+            target.NormalizedX = bounds.X;
+            target.NormalizedY = bounds.Y;
+            target.NormalizedWidth = bounds.Width;
+            target.NormalizedHeight = bounds.Height;
+        }
     }
 
     public void AddPageNumbers(string colorHex)
@@ -378,6 +549,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
                 FontSize = 11.0,
                 ColorHex = colorHex
             });
+            RefreshPageSnapshot(i);
         }
 
         MarkDirty();
@@ -438,9 +610,14 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         var rasterChangedPages = new List<int>();
         for (var i = 0; i < Pages.Count; i++)
         {
+            var source = snapshot.Pages[i];
+            if (i < _pageSnapshots.Count && ReferenceEquals(_pageSnapshots[i], source))
+            {
+                continue;
+            }
+
             var page = Pages[i];
             var model = page.Model;
-            var source = snapshot.Pages[i];
             var rotationChanged = model.RotationDegrees != source.RotationDegrees;
             var annotationsChanged = !AnnotationsEqual(model.Annotations, source.Annotations);
 
@@ -459,6 +636,11 @@ public sealed partial class DocumentTabViewModel : ObservableObject
                 {
                     model.Annotations.Add(annotation.Clone());
                 }
+            }
+
+            if (i < _pageSnapshots.Count)
+            {
+                _pageSnapshots[i] = source;
             }
 
             if (rotationChanged || annotationsChanged)
@@ -555,7 +737,49 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
     private DocumentSnapshot CreateSnapshot()
     {
-        return new DocumentSnapshot(GetPageModels(), SelectedPageIndex);
+        if (_pageSnapshots.Count != Pages.Count)
+        {
+            SyncSnapshotsFromCurrentOrder();
+        }
+
+        return DocumentSnapshot.FromImmutablePages([.. _pageSnapshots], SelectedPageIndex);
+    }
+
+    private void RefreshPageSnapshot(int pageIndex)
+    {
+        if (pageIndex >= 0 && pageIndex < Pages.Count)
+        {
+            if (_pageSnapshots.Count != Pages.Count)
+            {
+                SyncSnapshotsFromCurrentOrder();
+                return;
+            }
+
+            _pageSnapshots[pageIndex] = Pages[pageIndex].Model.Clone();
+        }
+    }
+
+    private void SyncSnapshotsFromCurrentOrder()
+    {
+        var existingById = new Dictionary<Guid, PdfPageModel>(_pageSnapshots.Count);
+        foreach (var snapshot in _pageSnapshots)
+        {
+            existingById[snapshot.Id] = snapshot;
+        }
+
+        _pageSnapshots.Clear();
+        for (var i = 0; i < Pages.Count; i++)
+        {
+            var model = Pages[i].Model;
+            if (existingById.TryGetValue(model.Id, out var existing))
+            {
+                _pageSnapshots.Add(existing);
+            }
+            else
+            {
+                _pageSnapshots.Add(model.Clone());
+            }
+        }
     }
 
     private void RecordHistory()
@@ -573,9 +797,12 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     private void RebuildPages(IReadOnlyList<PdfPageModel> models, int selectedIndex)
     {
         Pages.Clear();
+        _pageSnapshots.Clear();
         for (var i = 0; i < models.Count; i++)
         {
-            Pages.Add(new PageThumbnailViewModel(models[i].Clone(), i + 1));
+            var cloned = models[i].Clone();
+            Pages.Add(new PageThumbnailViewModel(cloned, i + 1));
+            _pageSnapshots.Add(models[i].Clone());
         }
 
         SelectedPageIndex = models.Count > 0 ? Math.Clamp(selectedIndex, 0, models.Count - 1) : -1;

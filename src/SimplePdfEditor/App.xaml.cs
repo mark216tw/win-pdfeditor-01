@@ -19,6 +19,7 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
+        UnhandledException += App_UnhandledException;
 
         _host = Host.CreateDefaultBuilder()
             .ConfigureAppConfiguration(config =>
@@ -39,12 +40,17 @@ public partial class App : Application
                 services.AddSingleton<IResourceService, ResourceService>();
                 services.AddSingleton<ISettingsService, SettingsService>();
                 services.AddSingleton<IFileAssociationService, WindowsFileAssociationService>();
-                services.AddSingleton<IPdfRenderService, WinRtPdfRenderService>();
+                services.AddSingleton<IPdfPasswordStore, PdfPasswordStore>();
+                services.AddSingleton<PdfiumLibrary>();
+                services.AddSingleton<WinRtPdfRenderService>();
+                services.AddSingleton<IPdfRenderService, PdfiumPdfRenderService>();
                 services.AddSingleton<IPageMosaicService, PageMosaicService>();
                 services.AddSingleton<IPdfEditService, PdfSharpEditService>();
-                services.AddSingleton<IPdfTextService, PdfTextService>();
+                services.AddSingleton<PdfTextService>();
+                services.AddSingleton<IPdfTextService, PdfiumTextService>();
                 services.AddSingleton<IAnnotationStore, AnnotationStore>();
                 services.AddSingleton<IPageExportService, PageExportService>();
+                services.AddTransient<IDialogService, WinUiDialogService>();
                 services.AddSingleton<MainViewModel>();
                 services.AddTransient<MainWindow>();
             })
@@ -78,7 +84,13 @@ public partial class App : Application
             return;
         }
 
+        _host.Services.GetRequiredService<IPageExportService>().CleanupStaleTempDirectories();
         _mainWindow = _host.Services.GetRequiredService<MainWindow>();
+        _mainWindow.Closed += (_, _) =>
+        {
+            _singleInstance.Dispose();
+            _host.Dispose();
+        };
 
         if (startupFiles.Count > 0)
         {
@@ -97,5 +109,18 @@ public partial class App : Application
 
             window.DispatcherQueue.TryEnqueue(() => window.OpenExternalFiles(files));
         });
+    }
+
+    private void App_UnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
+    {
+        try
+        {
+            var logger = _host.Services.GetService<ILogger<App>>();
+            logger?.LogCritical(e.Exception, "未處理的應用程式例外：{Message}", e.Message);
+        }
+        catch
+        {
+            // 避免例外紀錄本身引發二次崩潰
+        }
     }
 }

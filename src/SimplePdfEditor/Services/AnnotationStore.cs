@@ -1,13 +1,17 @@
+using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Com.Mark.SimplePdfEditor.Models;
 using Microsoft.Extensions.Logging;
+using PdfSharp.Pdf;
+using PdfSharp.Pdf.IO;
 
 namespace Com.Mark.SimplePdfEditor.Services;
 
 public sealed class AnnotationStore : IAnnotationStore
 {
     public const string SidecarExtension = ".annotations.json";
+    public const string EmbeddedCatalogKey = "/SimplePdfEditorAnnotations";
     private const int CurrentVersion = 1;
 
     private static readonly JsonSerializerOptions SerializerOptions = new()
@@ -18,10 +22,36 @@ public sealed class AnnotationStore : IAnnotationStore
     };
 
     private readonly ILogger<AnnotationStore> _logger;
+    private readonly IPdfPasswordStore? _passwordStore;
 
-    public AnnotationStore(ILogger<AnnotationStore> logger)
+    public AnnotationStore(
+        ILogger<AnnotationStore> logger,
+        IPdfPasswordStore? passwordStore = null)
     {
         _logger = logger;
+        _passwordStore = passwordStore;
+    }
+
+    public static byte[] SerializeEmbeddedPayload(IReadOnlyList<PdfPageModel> pages)
+    {
+        ArgumentNullException.ThrowIfNull(pages);
+        var document = new SidecarDocument
+        {
+            Version = CurrentVersion,
+            PdfLength = 0,
+            Pages = pages.Select(p => new SidecarPage
+            {
+                Annotations = p.Annotations.Select(a => a.Clone()).ToList()
+            }).ToList()
+        };
+
+        using var memory = new MemoryStream();
+        using (var gzip = new GZipStream(memory, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            JsonSerializer.Serialize(gzip, document, SerializerOptions);
+        }
+
+        return memory.ToArray();
     }
 
     public string GetSidecarPath(string pdfPath)
@@ -86,6 +116,11 @@ public sealed class AnnotationStore : IAnnotationStore
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pages);
+        if (await TryApplyEmbeddedFromPdfAsync(pdfPath, pages, cancellationToken).ConfigureAwait(false))
+        {
+            return true;
+        }
+
         var sidecarPath = GetSidecarPath(pdfPath);
         if (string.IsNullOrWhiteSpace(sidecarPath) || !File.Exists(sidecarPath))
         {
@@ -113,12 +148,7 @@ public sealed class AnnotationStore : IAnnotationStore
                 return false;
             }
 
-            for (var i = 0; i < pages.Count; i++)
-            {
-                pages[i].Annotations.Clear();
-                pages[i].Annotations.AddRange(document.Pages[i].Annotations);
-            }
-
+            ApplyDocumentToPages(document, pages);
             return true;
         }
         catch (OperationCanceledException)
@@ -129,6 +159,65 @@ public sealed class AnnotationStore : IAnnotationStore
         {
             _logger.LogWarning(ex, "讀取可編輯標註旁檔失敗：{SidecarPath}", sidecarPath);
             return false;
+        }
+    }
+
+    private async Task<bool> TryApplyEmbeddedFromPdfAsync(
+        string pdfPath,
+        IReadOnlyList<PdfPageModel> pages,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(pdfPath) || !File.Exists(pdfPath))
+        {
+            return false;
+        }
+
+        try
+        {
+            return await Task.Run(() =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var password = _passwordStore?.GetPassword(pdfPath);
+                using var pdf = string.IsNullOrEmpty(password)
+                    ? PdfReader.Open(pdfPath, PdfDocumentOpenMode.Import)
+                    : PdfReader.Open(pdfPath, password, PdfDocumentOpenMode.Import);
+
+                var embeddedDict = pdf.Internals.Catalog.Elements.GetDictionary(EmbeddedCatalogKey);
+                var rawBytes = embeddedDict?.Stream?.Value;
+                if (rawBytes is null || rawBytes.Length == 0)
+                {
+                    return false;
+                }
+
+                using var input = new MemoryStream(rawBytes, writable: false);
+                using var gzip = new GZipStream(input, CompressionMode.Decompress);
+                var document = JsonSerializer.Deserialize<SidecarDocument>(gzip, SerializerOptions);
+                if (document is null || document.Version != CurrentVersion || document.Pages.Count != pages.Count)
+                {
+                    return false;
+                }
+
+                ApplyDocumentToPages(document, pages);
+                return true;
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "讀取 PDF 內嵌標註略過：{PdfPath}", pdfPath);
+            return false;
+        }
+    }
+
+    private static void ApplyDocumentToPages(SidecarDocument document, IReadOnlyList<PdfPageModel> pages)
+    {
+        for (var i = 0; i < pages.Count; i++)
+        {
+            pages[i].Annotations.Clear();
+            pages[i].Annotations.AddRange(document.Pages[i].Annotations);
         }
     }
 

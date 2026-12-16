@@ -1,14 +1,14 @@
 # 系統設計文件（DESIGN）
 
-本文件說明「簡單PDF編輯器（SimplePdfEditor）」的產品設計、互動流程、資料模型、關鍵演算法與設計取捨。版本對應：v1.8.0。
+本文件說明「簡單PDF編輯器（SimplePdfEditor）」的產品設計、互動流程、資料模型、關鍵演算法與設計取捨。版本對應：v1.14.1。
 
 ## 1. 設計目標與原則
 
 1. **直覺、熟悉**：採用 Windows 11 Fluent 風格、系統選單（`MenuBar`）、工具列（`CommandBar`）、多頁籤（`TabView`）與縮圖側邊欄，降低學習成本。
 2. **離線與隱私優先**：所有 PDF 與圖片皆在本機處理，不連線、不上傳、無遙測。
 3. **非破壞性編輯**：開啟與瀏覽時不修改原始 PDF；所有頁面與標註操作先保留於記憶體模型並支援 Undo/Redo，儲存時才寫入新 PDF。
-4. **輕量且零原生渲染依賴（Phase 1）**：使用 Windows 內建 `Windows.Data.Pdf` 渲染，PDF 編輯採 MIT 授權的 PDFsharp。
-5. **一致的標註操作**：文字、螢光筆、白色遮罩、矩形、橢圓、圖片與馬賽克皆可一致地選取、移動、縮放與再編輯；樣式列只顯示當下相關選項。
+4. **原生渲染優先並保留降級**：優先使用原生 PDFium（x64／ARM64）渲染與擷取文字層，取得像素與座標精準度；無法載入原生 DLL 時自動降級為 Windows 內建 `Windows.Data.Pdf` 與 PdfPig。PDF 編輯採 MIT 授權的 PDFsharp。
+5. **一致的標註操作**：文字、螢光筆、白色遮罩、矩形、橢圓、圖片、馬賽克與浮水印皆可一致地選取、移動、縮放與再編輯；樣式列只顯示當下相關選項。
 6. **可維護與可替換**：核心能力以介面抽象，圖形化元件與平台 API 隔離於 `Helpers/` 與 `Services/`，便於測試與未來替換。
 
 ## 2. 主要使用流程
@@ -18,7 +18,10 @@
 ```mermaid
 flowchart LR
     A[啟動] --> B{有檔案?}
-    B -- 開啟/拖放/命令列 --> C[IPdfEditService.LoadPagesAsync]
+    B -- 開啟/拖放/命令列 --> P{需要密碼?}
+    P -- 是 --> PW[密碼輸入對話框<br/>IPdfPasswordStore 暫存]
+    P -- 否 --> C[IPdfEditService.LoadPagesAsync]
+    PW --> C
     C --> D[建立 DocumentTabViewModel]
     D --> E[渲染可視頁面]
     E --> F[背景渲染縮圖]
@@ -81,6 +84,7 @@ flowchart LR
 | 第一層工具列 | 檔案 | 開啟、儲存 |
 | 第一層工具列 | 歷史 | 復原、重做 |
 | 第一層工具列 | 瀏覽與標註 | 瀏覽、文字、螢光筆、畫筆、圖片、矩形、橢圓、馬賽克、白色遮罩 |
+| 第一層工具列 | 標註屬性 | 顏色、字級／粗體、線寬、馬賽克強度、編輯文字／更換圖片／編輯浮水印 |
 | 第一層工具列 | 頁面旋轉 | 向左旋轉、向右旋轉 |
 | 第二層 `...` | 頁面管理 | 插入空白頁、刪除頁面、頁面上移、頁面下移 |
 | 第二層 `...` | 文件處理 | 合併、匯出目前頁面、浮水印、頁碼、清除本頁註解 |
@@ -94,8 +98,8 @@ flowchart LR
 | --- | --- |
 | 空狀態 | 顯示應用程式圖示、標題、說明與「開啟 PDF 檔案」主要按鈕。 |
 | 載入中 | `IsBusy` 為 true 時顯示 `LoadingOverlay`（`ProgressRing` + 文字）。 |
-| 成功訊息 | `InfoBar` 以 `Success` 顯示，可關閉。 |
-| 錯誤訊息 | `InfoBar` 以 `Error` 顯示，包含具體原因。 |
+| 成功訊息 | `InfoBar` 以 `Success` 顯示，約 3.5 秒後自動隱藏，滑鼠懸停暫停計時，可手動關閉。 |
+| 錯誤訊息 | `InfoBar` 以 `Error` 顯示，包含具體原因，約 6 秒後自動隱藏，滑鼠懸停暫停計時，可手動關閉。 |
 | 刪除頁面 | `ContentDialog` 二次確認，預設按鈕為取消。 |
 | 未儲存變更 | `ContentDialog` 提供儲存（主要）／捨棄（次要）／取消（關閉）。 |
 
@@ -121,21 +125,23 @@ flowchart LR
 
 ### 4.3 主工具列屬性顯示規則
 
-由 `AnnotationStyleResolver.Resolve(mode, selectedKind)` 決定：若目前有選取標註，以標註種類為準；否則依工具模式。特徵旗標為 `Color`、`Font`、`Bold`、`Stroke`：
+由 `AnnotationStyleResolver.Resolve(mode, selectedKind)` 決定：若目前有選取標註，以標註種類為準；否則依工具模式。特徵旗標為 `Color`、`Font`、`Bold`、`Stroke`、`MosaicIntensity`：
 
-| 工具模式 | 選取標註種類 | Color | Font/Bold | Stroke |
-| --- | --- | --- | --- | --- |
-| Text | Text | ✔ | ✔ | — |
-| Highlight | Highlight | ✔ | — | — |
-| Ink | Ink | ✔ | — | ✔ |
-| Rectangle / Ellipse | Rectangle / Ellipse | ✔ | — | ✔ |
-| Whiteout | Whiteout | — | — | — |
-| Mosaic | Mosaic | — | — | — |
-| Browse | 無選取 | — | — | — |
+| 工具模式 | 選取標註種類 | Color | Font/Bold | Stroke | 其他 |
+| --- | --- | --- | --- | --- | --- |
+| Text | Text | ✔ | ✔ | — | 編輯文字 |
+| Highlight | Highlight | ✔ | — | — | — |
+| Ink | Ink | ✔ | — | ✔ | — |
+| Rectangle / Ellipse | Rectangle / Ellipse | ✔ | — | ✔ | — |
+| Whiteout | Whiteout | — | — | — | — |
+| Mosaic | Mosaic | — | — | — | 強度選單 |
+| Browse | Watermark | — | — | — | 編輯浮水印 |
+| Browse | Image | — | — | — | 更換圖片 |
+| Browse | 無選取 | — | — | — | — |
 
-- 有任何可調樣式或編輯文字／更換圖片動作時，於主工具列顯示對應屬性容器，否則隱藏；窄視窗時隨 `CommandBar` 溢位收納。
+- 有任何可調樣式或動作時，於主工具列顯示對應屬性容器，否則隱藏；窄視窗時隨 `CommandBar` 溢位收納。
 - 每個可見群組前顯示對應分隔線，群組隱藏時分隔線同步隱藏。
-- 屬性動作群組：文字顯示「編輯文字」、圖片顯示「更換圖片」；主工具列的刪除標註圖示按鈕在有選取標註時啟用，不顯示文字。
+- 屬性動作群組：文字顯示「編輯文字」、圖片顯示「更換圖片」、浮水印顯示「編輯浮水印」；主工具列的刪除標註圖示按鈕在有選取標註時啟用，不顯示文字。
 - 頁面瀏覽模式不顯示標註屬性與刪除標註按鈕。
 
 ### 4.4 樣式選項
@@ -144,6 +150,7 @@ flowchart LR
 - **字級**：10、12、14、18、24、32、48、64、72 pt；若選取的文字標註經縮放後為非標準字級，下拉清單會動態加入並排序，確保顯示值與實際值一致。
 - **線寬**：1.5、2.5、4.0、6.0、8.0、10.0 pt；載入既有標註時會選取最接近的選項。
 - **粗體**：`BoldToggleButton` 切換，預覽與 PDF 匯出（`BoldSimulation`）皆支援。
+- **馬賽克強度**：極細 4、細 6、標準 8（預設）、中粗 12、粗 16、極粗 22 pt；選取既有馬賽克時切換強度會立即重新產生馬賽克影像並記錄 Undo。
 
 ## 5. 互動設計與狀態機
 
@@ -164,6 +171,8 @@ stateDiagram-v2
 
 - 平移：`PageViewportHost` 接收 `PointerPressed/Moved/Released/CaptureLost`，按下時以自訂握拳游標（`NativeCursorHelper`）取代箭頭，位移套用至 `ScrollViewer.ChangeView`。
 - 平移與標註拖曳不衝突：標註元素的 `PointerPressed` 會設定 `e.Handled = true`；`PageViewportHost` 僅在未被標註處理時啟動平移。
+- 瀏覽模式 `Shift` + 左鍵拖曳：框選頁面區域（半透明選取框），放開後以 `IPdfTextService.GetTextInRegionAsync` 擷取範圍文字並複製到剪貼簿。
+- 選取標註時：`Ctrl+C`／`Ctrl+V` 複製貼上標註（貼上位於目前頁面並自動選取），方向鍵微調位置（`Shift` 加速）。
 
 ### 5.2 拖曳繪製（Ink／Rectangle／Ellipse／Highlight／Whiteout／Mosaic）
 
@@ -193,18 +202,19 @@ stateDiagram-v2
 
 ### 5.4 選取、移動、縮放與再編輯
 
-- 可編輯種類：`Text`、`Highlight`、`Whiteout`、`Rectangle`、`Ellipse`、`Mosaic`、`Image`；`Ink` 與 `Watermark` 不可選取再編輯。
+- 可編輯種類：`Text`、`Highlight`、`Whiteout`、`Rectangle`、`Ellipse`、`Mosaic`、`Image`、`Watermark`；`Ink` 不可選取再編輯。平鋪浮水印為整頁範圍，不支援四角縮放。
 - 移動門檻 3 DIP，避免點擊誤判為拖曳；移動範圍夾限於頁面內。
 - 四角控制點（9×9 DIP，`ResizeHandleSize`）對應 `ResizeTopLeft/TopRight/BottomLeft/BottomRight`；最小尺寸 18×16 DIP；拖曳時同步更新虛線外框與四個控制點。
-- 拖曳期間即時更新元素位置／尺寸；文字同步以 `CalculateFontSizeToFitBounds` 重算顯示字級並更新 `LineHeight`。
+- 拖曳期間即時更新元素位置／尺寸；文字同步以 `CalculateFontSizeToFitBounds` 重算顯示字級並更新 `LineHeight`；浮水印依實際邊界重新配置文字與旋轉。
 - 放開後：
   - 文字：將新範圍與新字級寫入模型（單次 Undo）。
-  - 馬賽克：以最終範圍重新呼叫 `IPageMosaicService.CreateMosaicPatchAsync`，清除該標註快取影像，將位置／尺寸與新 `ImageBytes` 合併為單次 Undo 更新。
+  - 馬賽克：以最終範圍與 `MosaicBlockSize` 重新呼叫 `IPageMosaicService.CreateMosaicPatchAsync`，清除該標註快取影像，將位置／尺寸與新 `ImageBytes` 合併為單次 Undo 更新。
+  - 浮水印：同組跨頁浮水印同步更新位置（單次 Undo）。
   - 其他標註：寫入新範圍（單次 Undo）。
 - 若拖曳完成且已有選取框（`_editDragHadAdorner`），且非馬賽克標註，不重建整個重疊層以避免閃爍；僅更新模型與選取框。
-- 右鍵選單：文字 → 編輯文字／刪除；圖片 → 更換圖片／刪除；其他可編輯標註 → 刪除。
-- 鍵盤：`Delete` 刪除選取標註；`Esc` 取消選取。
-- 雙擊：文字開啟編輯文字；圖片開啟更換圖片。
+- 右鍵選單：文字 → 編輯文字／刪除；圖片 → 更換圖片／刪除；浮水印 → 編輯浮水印...／刪除全部頁面的同組浮水印／刪除；其他可編輯標註 → 刪除。
+- 鍵盤：`Delete` 刪除選取標註；`Esc` 取消選取；`Ctrl+C`／`Ctrl+V` 複製貼上；方向鍵微調位置（`Shift` 加速）。
+- 雙擊：文字開啟編輯文字；圖片開啟更換圖片；浮水印開啟編輯浮水印對話框。
 
 ### 5.5 圖片插入流程
 
@@ -219,16 +229,16 @@ stateDiagram-v2
 
 1. 拖曳選取範圍放開後建立暫存 `Mosaic` 標註。
 2. 空白頁：不建立標註，顯示資訊訊息 `InfoMosaicBlankPage`，重繪重疊層。
-3. 非空白頁：期間 `_isMosaicGenerating = true` 阻止其他畫布指標操作 → 呼叫 `CreateMosaicPatchAsync`。
-4. 成功且文件／頁面仍為同一個：寫入 `ImageBytes` 並加入頁面標註；失敗顯示 `ErrorMosaicFailed` 或 `ErrorMosaicInvalidRegion`。
-5. 重新繪製該頁重疊層；之後可如其他標註般選取、移動、縮放與刪除。
+3. 非空白頁：期間 `_isMosaicGenerating = true` 阻止其他畫布指標操作 → 以目前 `SelectedMosaicBlockSize`（預設 8 pt）呼叫 `CreateMosaicPatchAsync`。
+4. 成功且文件／頁面仍為同一個：寫入 `ImageBytes` 與 `MosaicBlockSize` 並加入頁面標註；失敗顯示 `ErrorMosaicFailed` 或 `ErrorMosaicInvalidRegion`。
+5. 重新繪製該頁重疊層；之後可如其他標註般選取、移動、縮放與刪除；選取時工具列顯示強度選單，變更強度會保留位置並重新產生該標註馬賽克影像（單次 Undo）。
 
 ### 5.7 縮放錨點（`Ctrl` + 滾輪）
 
 1. `PointerWheelChanged` 且 `Ctrl` 按下時，阻止進一步捲動。
 2. `TryCaptureZoomAnchor` 依指標所在的頁面與座標算出正規化位置，記錄指標在視窗中的位置。
-3. 呼叫 `MainViewModel.ZoomIn/ZoomOut`（步進 0.15，範圍 0.25～4.0）。
-4. `DocumentTabViewModel.ZoomFactor` 變更 → `UpdatePageHostSizesForZoomAsync` 更新所有頁面顯示尺寸、重設渲染狀態。
+3. 呼叫 `MainViewModel.ZoomIn/ZoomOut`（步進 0.15，範圍 0.25～4.0）；頁面瀏覽模式縮放縮圖則使用 `PageBrowserZoomHelper`（步進 0.15，範圍 0.50～2.50，獨立於標準檢視倍率）。
+4. `DocumentTabViewModel.ZoomFactor` 變更 → `UpdatePageHostSizesForZoomAsync` 更新所有頁面顯示尺寸、重設渲染狀態；待處理的捲動目標與縮放錨點由 `ViewportZoomAnchorCalculator` 換算，並在 `ChangeView` 後直接排程渲染，避免快速縮放時的競態空白。
 5. 依目標頁面的新顯示尺寸與正規化位置反推目標水平／垂直捲動偏移，於版面更新後 `ChangeView`（無動畫），使游標所指內容維持在原本的視窗位置。
 
 ### 5.8 對話框一覽
@@ -236,7 +246,8 @@ stateDiagram-v2
 | 對話框 | 觸發 | 內容 |
 | --- | --- | --- |
 | 新增／編輯文字 | 文字工具點擊頁面／雙擊或選單編輯 | 單行 `TextBox` + 確定／取消 |
-| 浮水印 | 工具 → 新增浮水印 | 文字輸入 + 「套用至全部頁面」勾選（預設勾選） |
+| 新增／編輯浮水印 | 工具 → 新增浮水印／雙擊或選取浮水印後編輯 | 文字輸入、20 色調色盤、字級（16–96 pt）、粗體、不透明度（10%–100%）、旋轉角度（-90°～90°）、位置預設、全頁平鋪重複、套用至全部頁面／同步更新同組頁面 |
+| 密碼輸入 | 開啟受密碼保護 PDF | `PasswordBox` + 解鎖開啟／取消；密碼錯誤時重新提示 |
 | 刪除頁面確認 | 頁面 → 刪除頁面 | 確認訊息 + 刪除／取消 |
 | 未儲存變更 | 關閉分頁或視窗 | 儲存／捨棄／取消 |
 | 偏好設定 | 說明 → 偏好設定 | 檔案關聯狀態與按鈕、顯示模式下拉、主題色彩下拉、標註保存開關 |
@@ -272,6 +283,10 @@ stateDiagram-v2
 | `ColorHex` | `string` | `#FF1A1D24` | ARGB Hex 顏色。 |
 | `StrokeThickness` | `double` | 2.5 | 線寬（pt）。 |
 | `Opacity` | `double` | 1.0 | 不透明度（0～1）。 |
+| `RotationDegrees` | `double` | 0 | 浮水印旋轉角度（-90°～90°）。 |
+| `IsTiled` | `bool` | false | 浮水印是否全頁平鋪重複。 |
+| `GroupId` | `Guid?` | null | 同組跨頁浮水印識別碼。 |
+| `MosaicBlockSize` | `double` | 8.0 | 馬賽克方格強度（PDF pt，夾限 3～28）。 |
 | `StrokePoints` | `List<NormalizedPoint>` | 空集合 | 畫筆路徑點（正規化座標）。 |
 | `ImageBytes` | `byte[]?` | null | 圖片／簽名或馬賽克 PNG 位元組。 |
 | `Clone()` | 方法 | — | 深層複製（`StrokePoints` 與 `ImageBytes` 皆複製陣列）。 |
@@ -331,12 +346,12 @@ stateDiagram-v2
 3. 先依序 `await` 渲染 primary（讓畫面立即出現），再渲染 buffer。
 4. 若版面尚未量測（primary 為空），以目前選取頁與前後相鄰頁作為優先順序。
 5. `RenderPageHostAsync`：
-   - 目標點陣寬度 = `clamp(round(DisplayWidth × 1.5), 240, 3200)`。
+   - 目標點陣寬度依螢幕實際 DPI 與顯示尺寸由 `RenderScaleHelper` 計算，並以 64 px 分桶提高快取命中率；夾限於合理像素範圍。
    - 需要重新渲染的條件：`PageImage.Source` 為 null、`RenderedRasterWidth` 不符、或 `RenderedRotation` 與頁面旋轉不符。
-   - 若同一目標正在渲染中（`IsRendering` 且 `RenderingRasterWidth/Rotation` 相同），不重複進入。
-   - 渲染完成後以 `BitmapHelper.FromBytesAsync` 建立 `BitmapImage`；旋轉以 `RotateTransform`（中心原點 0.5, 0.5）套用，避免重新渲染即可顯示 90/180/270 旋轉。
-   - 頁面影像完成後，如重疊層尚未繪製或要求強制更新，呼叫 `RenderAnnotationOverlayAsync`。
-6. 取消策略：以文件層級 `_pageRenderCts` 管理；重建頁面與縮放時取消，`ViewChanged`／`SizeChanged` 不取消進行中的可視頁渲染，避免初次載入空白。`IsOverlayRendered` 與渲染狀態欄位避免競態與重複工作。
+   - 優先使用 PDFium 直接回傳 BGRA 像素並以 `WriteableBitmap` 呈現（寫入後呼叫 `Invalidate()`），PDFium 不可用時降級為 PNG 位元組與 `BitmapImage`。
+   - 若同一目標正在渲染中（`IsRendering` 且 `RenderingRasterWidth/Rotation` 相同），不重複進入；捲動與尺寸變更事件以約 24 ms 防抖合併，並限制最多 3 頁受控並行渲染。
+   - 渲染完成後旋轉以 `RotateTransform`（中心原點 0.5, 0.5）套用，避免重新渲染即可顯示 90/180/270 旋轉；頁面影像完成後，如重疊層尚未繪製或要求強制更新，呼叫 `RenderAnnotationOverlayAsync`。
+6. 取消策略：以文件層級 `_pageRenderCts` 管理；重建頁面與縮放時取消，`ViewChanged`／`SizeChanged` 不取消進行中的可視頁渲染，避免初次載入空白。`IsOverlayRendered` 與渲染狀態欄位避免競態與重複工作；快速連續縮放以 `_pendingScrollTargetOffset` 記錄目標偏移，並在 `ChangeView` 後直接排程渲染。
 
 ### 8.3 縮圖渲染
 
@@ -356,11 +371,12 @@ stateDiagram-v2
 | `Mosaic` | `Image`，顯示快取或解碼後的 `ImageBytes`。 |
 | `Ink` | `Polyline`，圓端點與圓接合。 |
 | `Image` | `Border` + `Image`（`Stretch=Uniform`）。 |
-| `Watermark` | `TextBlock`，旋轉 -35°，半透明，置中。 |
+| `Watermark` | 依 `ColorHex`、`Opacity`、`RotationDegrees`、`IsBold`、位置或平鋪配置繪製 `TextBlock`（單一位置或整頁平鋪群組）。 |
 | `Text` | `Border`（淡強調背景 + 色框）+ `TextBlock`（自動換行、固定行高、垂直置中）。 |
 
-- 標註元素若為可編輯種類，會掛載 `PointerPressed`（選取 + 開始移動）、`DoubleTapped`（文字／圖片編輯）、`RightTapped`（右鍵選單）。
+- 標註元素若為可編輯種類，會掛載 `PointerPressed`（選取 + 開始移動）、`DoubleTapped`（文字／圖片／浮水印編輯）、`RightTapped`（右鍵選單）。
 - 選取的標註會額外繪製虛線外框（`_editSelectionFrame`）與四個角落控制點。
+- 縮圖側邊欄與頁面瀏覽模式渲染策略：頁面瀏覽縮圖縮放（50%～250%）由 `PageBrowserZoomHelper` 計算尺寸與渲染寬度分桶，放大時自動補渲染清晰縮圖，且不影響標準檢視倍率。
 
 ## 9. 關鍵演算法
 
@@ -398,7 +414,7 @@ stateDiagram-v2
 `PageMosaicService.CreateMosaicPatchAsync` 參數與設計：
 
 - 渲染寬度：`clamp(1000 / max(0.02, 選取區域長邊比例), 600, 3600)`。
-- `blockPixels = clamp(round(8.0 * (pixelWidth / BaseWidthPoints)), 2, 256)`（約等於 8 PDF pt 方格）。
+- `blockPixels = clamp(round(blockSizePoints * (pixelWidth / BaseWidthPoints)), 2, 256)`；`blockSizePoints` 預設 8.0 PDF pt，可由工具列強度選單選擇 4／6／8／12／16／22 pt（夾限 3～28 pt）。
 - 解碼使用 WinRT `BitmapDecoder`（Bgra8、Premultiplied），編碼使用 `BitmapEncoder.PngEncoderId`（96 DPI）。
 - 旋轉頁面：先依原始頁面座標裁切，馬賽克後依頁面旋轉角度順時針旋轉輸出 PNG，預覽與匯出共用同一份影像。
 
@@ -408,10 +424,10 @@ stateDiagram-v2
 
 ### 9.5 Undo / Redo
 
-- 每個修改操作在變更前呼叫 `RecordHistory()`，將目前完整文件狀態深層複製為 `DocumentSnapshot` 推入 undo 堆疊，並清空 redo 堆疊。
+- 每個修改操作在變更前呼叫 `RecordHistory()`，將目前文件狀態快照推入 undo 堆疊，並清空 redo 堆疊。
+- 快照採頁級 Copy-on-Write：僅複製異動頁面的頁面模型與標註，其餘頁面共用不可變參考；`Undo()`／`Redo()` 直接跳過未異動頁面，僅更新受影響頁面與標註圖層。
 - 最大深度 50；超過時丟棄最舊快照。
-- 拖曳移動／縮放僅在放開且實際移動（超過門檻）時記錄一次；馬賽克移動／縮放將新位置、尺寸與重新產生的影像合併成單次 `UpdateAnnotationOnPage`。
-- `Undo()`／`Redo()` 重建 `Pages` 集合與縮圖檢視模型，保留檔案路徑與縮放比例，並將 `IsDirty = true`。
+- 拖曳移動／縮放僅在放開且實際移動（超過門檻）時記錄一次；馬賽克移動／縮放將新位置、尺寸與重新產生的影像合併成單次 `UpdateAnnotationOnPage`；浮水印群組同步更新合併為單次 Undo。
 - `MarkSaved` 於存檔成功重新載入後清空歷史與 `IsDirty`。
 
 ## 10. 匯出與存檔設計
@@ -420,8 +436,9 @@ stateDiagram-v2
 
 - 依 `IReadOnlyList<PdfPageModel>` 順序建立新 `PdfDocument`。
 - 同一來源檔案只開啟一次（`Dictionary<string, PdfDocument>`），以 `PdfDocumentOpenMode.Import` 匯入頁面。
-- 空白頁新增 A4 頁面；旋轉以 `targetPage.Rotate` 累加；標註以 `XGraphicsPdfPageOptions.Append` 附加於頁面內容之上。
-- 若來源文件在儲存期間被其他程式修改，儲存以開啟當下內容為準。
+- 空白頁新增 A4 頁面；旋轉以 `targetPage.Rotate` 累加；扁平化標註以 `XGraphicsPdfPageOptions.Append` 附加於頁面內容之上。
+- 可編輯儲存模式：將標註序列化後 gzip 壓縮並內嵌於 PDF Catalog 的 `/SimplePdfEditorAnnotations`；重開時優先讀取內嵌資料，舊版 `.annotations.json` 旁檔作為相容後備。
+- 若來源文件在儲存期間被其他程式修改，儲存以開啟當下內容為準；密碼保護文件透過 `IPdfPasswordStore` 取得密碼。
 
 ### 10.2 原子寫入
 
@@ -471,26 +488,27 @@ stateDiagram-v2
 
 | 主題 | 決策與取捨 |
 | --- | --- |
-| 渲染引擎 | Phase 1 採 `Windows.Data.Pdf`，零原生依賴且 Windows 11 內建；文字層搜尋另以 PdfPig 擷取（`IPdfTextService`），但仍不直接操作 PDF 文字串流，已以 `IPdfRenderService` 保留替換 PDFium 的擴充點。 |
-| 標註儲存 | 預設採非破壞性記憶體模型 + PDF（不含標註外觀）與 `.annotations.json` 旁檔，重開後可還原成可編輯標註；可切換為扁平化寫入頁面內容（或匯出扁平化 PDF）。旁檔以 PDF 長度檢查過期，需與 PDF 一起保留。 |
+| 渲染引擎 | 採原生 PDFium（x64／ARM64）為主，直接取得 BGRA 像素與原生文字層，提升 DPI 縮放、搜尋與框選精準度；PDFium 不可用時自動降級為 `Windows.Data.Pdf` 與 PdfPig，維持無原生 DLL 環境可用性。 |
+| 標註儲存 | 預設採非破壞性記憶體模型 + 可編輯標註內嵌於 PDF 中繼資料（gzip JSON），重開後可還原成可編輯標註；相容舊版 `.annotations.json` 旁檔（以 PDF 長度檢查過期）。可切換為扁平化寫入頁面內容（或匯出扁平化 PDF）。 |
 | 頁面視覺虛擬化 | 每頁僅保留輕量占位 `Border`，接近可視範圍才建立 `Image`／`Canvas` 並渲染，遠離時回收視覺樹與解碼圖片快取；選取中、拖曳中或渲染中的頁面保留不回收。 |
-| 馬賽克 | 直接修改 PDF 內容串流不可行，改以渲染頁面 → 裁切 → 馬賽克 → PNG 覆蓋。代價是馬賽克區塊為點陣影像，且取自原始 PDF 頁面內容；同工作階段中先畫在馬賽克範圍下的其他標註會被覆蓋，之後在該範圍新增的標註則顯示於馬賽克層之上。方格大小固定約 8 PDF pt。 |
+| 馬賽克 | 直接修改 PDF 內容串流不可行，改以渲染頁面 → 裁切 → 馬賽克 → PNG 覆蓋。代價是馬賽克區塊為點陣影像，且取自原始 PDF 頁面內容；同工作階段中先畫在馬賽克範圍下的其他標註會被覆蓋，之後在該範圍新增的標註則顯示於馬賽克層之上。方格強度可選 4／6／8／12／16／22 PDF pt（預設 8），並隨標註保存。 |
 | 文字排版 | 使用估算字元寬度與二分搜尋求貼合字級，不依賴實際字型度量；效能佳且可測試，但實際字型寬度可能略有差異。 |
 | 座標模型 | 全部標註使用正規化座標，與縮放及頁面點尺寸解耦；旋轉頁面的馬賽克影像需額外座標換算與反向旋轉補償。 |
 | 主題套用 | 使用根元素動態資源 + 切換 `RequestedTheme` 觸發 `ThemeResource` 更新；避免為每款主題建立大量資源字典，但每次切換會重設視覺樹主題。 |
 | 檔案關聯 | 不改受保護的 `UserChoice`，改以 HKCU 註冊與引導系統設定；使用者需在 Windows 設定中手動確認預設程式。 |
 | 縮圖 | 先渲染可視頁再非同步渲染縮圖，避免開啟時畫面空白；縮圖在背景完成前可能短暫空白。 |
-| 歷史紀錄 | 以完整文件快照實作 Undo/Redo，實作簡單且可靠；深層複製含圖片的標註會增加記憶體用量，因此歷史深度限制為 50。 |
-| 單一實例 | 尚未實作；雙擊第二份 PDF 會開啟新視窗。未來可以 Mutex／Named Pipe 擴充。 |
+| 歷史紀錄 | 以頁級 Copy-on-Write 文件快照實作 Undo/Redo，共用未異動頁面參考以降低記憶體用量，歷史深度限制為 50。 |
+| 單一實例 | 以 Named Mutex／Named Pipe 實作，第二次啟動會將檔案轉交既有視窗並帶到前景。 |
+| 列印 | 採 WinUI 3 `PrintManager`／`PrintDocument` 顯示系統列印預覽，支援頁面範圍、份數與印表機選擇，不依賴外部 PDF 檢視器。 |
+| 密碼保護 PDF | 密碼僅暫存於記憶體，關閉分頁即清除；不寫入設定檔或日誌。 |
 
 ## 15. 未來擴充方向
 
-- 馬賽克方格大小可調（例如 4／8／16 pt）。
-- 支援畫筆與浮水印的選取再編輯。
-- PDF 原生文字選取、搜尋與複製（替換渲染引擎或加入文字層）。
-- 單一實例與多視窗分頁整合。
-- 表單填寫、頁面裁切／縮放、列印與匯出圖片。
-- 更多語系資源與無障礙（Automation／鍵盤巡覽）強化。
+- 表單填寫、頁面裁切／縮放。
+- 畫筆標註的選取再編輯與筆畫編輯。
+- 更豐富的文字選取（拖曳連續選取）與無障礙（Automation／鍵盤巡覽）強化。
+- 更多語系資源與自訂主題色彩。
+- 更多浮水印樣式（圖片浮水印、自訂字型）。
 
 ## 16. 相關文件
 

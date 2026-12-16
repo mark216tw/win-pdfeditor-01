@@ -10,13 +10,14 @@ public sealed class WindowsFontResolver : IFontResolver
 
     private static readonly string[] CandidateFontFiles =
     [
-        "kaiu.ttf",
         "msjh.ttf",
         "NotoSansTC-VF.ttf",
         "segoeui.ttf",
+        "kaiu.ttf",
         "arial.ttf"
     ];
 
+    private readonly object _fontLock = new();
     private byte[]? _cachedFontBytes;
 
     public FontResolverInfo? ResolveTypeface(string familyName, bool isBold, bool isItalic)
@@ -36,17 +37,25 @@ public sealed class WindowsFontResolver : IFontResolver
             return _cachedFontBytes;
         }
 
-        var fontsDir = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
-        foreach (var fileName in CandidateFontFiles)
+        lock (_fontLock)
         {
-            var fullPath = Path.Combine(fontsDir, fileName);
-            if (File.Exists(fullPath))
+            if (_cachedFontBytes is not null)
             {
-                _cachedFontBytes = File.ReadAllBytes(fullPath);
                 return _cachedFontBytes;
             }
-        }
 
-        return null;
+            var fontsDir = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+            foreach (var fileName in CandidateFontFiles)
+            {
+                var fullPath = Path.Combine(fontsDir, fileName);
+                if (File.Exists(fullPath))
+                {
+                    _cachedFontBytes = File.ReadAllBytes(fullPath);
+                    return _cachedFontBytes;
+                }
+            }
+
+            return null;
+        }
     }
 }

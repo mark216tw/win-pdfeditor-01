@@ -9,7 +9,6 @@ namespace Com.Mark.SimplePdfEditor.Services;
 
 public sealed class PageMosaicService : IPageMosaicService
 {
-    private const double MosaicBlockPoints = 8.0;
     private const int MinRenderWidth = 600;
     private const int MaxRenderWidth = 3600;
     private const double DesiredPatchLongSide = 1000.0;
@@ -29,6 +28,7 @@ public sealed class PageMosaicService : IPageMosaicService
         double normalizedY,
         double normalizedWidth,
         double normalizedHeight,
+        double blockSizePoints = MosaicHelper.DefaultBlockSizePoints,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(page);
@@ -74,7 +74,8 @@ public sealed class PageMosaicService : IPageMosaicService
 
         var pageWidthPoints = Math.Max(1.0, page.BaseWidthPoints);
         var pixelsPerPoint = pixelWidth / pageWidthPoints;
-        var blockPixels = Math.Clamp((int)Math.Round(MosaicBlockPoints * pixelsPerPoint), 2, 256);
+        var clampedBlockPoints = MosaicHelper.ClampBlockSizePoints(blockSizePoints);
+        var blockPixels = Math.Clamp((int)Math.Round(clampedBlockPoints * pixelsPerPoint), 2, 256);
 
         var region = new byte[regionWidth * regionHeight * 4];
         for (var row = 0; row < regionHeight; row++)

@@ -2,6 +2,15 @@ namespace Com.Mark.SimplePdfEditor.Helpers;
 
 public static class MosaicHelper
 {
+    public const double DefaultBlockSizePoints = 8.0;
+    public const double MinBlockSizePoints = 3.0;
+    public const double MaxBlockSizePoints = 28.0;
+
+    public static IReadOnlyList<double> BlockSizePresets { get; } = [4.0, 6.0, 8.0, 12.0, 16.0, 22.0];
+
+    public static double ClampBlockSizePoints(double blockSizePoints) =>
+        Math.Clamp(double.IsFinite(blockSizePoints) ? blockSizePoints : DefaultBlockSizePoints, MinBlockSizePoints, MaxBlockSizePoints);
+
     public static byte[] PixelateBgra(byte[] pixels, int width, int height, int blockSize)
     {
         ArgumentNullException.ThrowIfNull(pixels);
