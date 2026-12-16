@@ -10,9 +10,9 @@
     <PlatformTarget Condition="'$(Platform)' == 'ARM64'">arm64</PlatformTarget>
     <PlatformTarget Condition="'$(Platform)' != 'ARM64'">x64</PlatformTarget>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
-    <Version>1.15.0</Version>
-    <AssemblyVersion>1.15.0.0</AssemblyVersion>
-    <FileVersion>1.15.0.0</FileVersion>
+    <Version>1.16.3</Version>
+    <AssemblyVersion>1.16.0.0</AssemblyVersion>
+    <FileVersion>1.16.3.0</FileVersion>
     <Company>Mark</Company>
     <Product>簡單PDF編輯器</Product>
     <Copyright>Copyright © 2026 Mark</Copyright>

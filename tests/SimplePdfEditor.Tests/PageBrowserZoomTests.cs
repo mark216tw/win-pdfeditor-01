@@ -170,6 +170,9 @@ public sealed class PageBrowserZoomTests
         public Task<string> GetPageTextAsync(PdfPageModel page, CancellationToken cancellationToken = default) =>
             Task.FromResult(string.Empty);
 
+        public Task<PdfTextPage?> GetTextPageAsync(PdfPageModel page, CancellationToken cancellationToken = default) =>
+            Task.FromResult<PdfTextPage?>(null);
+
         public Task<string> GetTextInRegionAsync(
             PdfPageModel page,
             NormalizedRect visualRegion,

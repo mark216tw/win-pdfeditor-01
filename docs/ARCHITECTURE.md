@@ -193,12 +193,12 @@ src/SimplePdfEditor/
   Strings/zh-Hant/Resources.resw  # 繁體中文介面字串
   Assets/
     AppIcon.ico / AppIcon.png     # 紅色 P 應用程式圖示
-    Cursors/PanGrabbing.cur       # 拖曳平移握拳游標
 tests/SimplePdfEditor.Tests/
   AnnotationLayoutHelperTests.cs
   DocumentWorkflowTests.cs
   EditorEnhancementTests.cs
   PdfOcrTests.cs
+  PdfTextSelectionTests.cs
 ```
 
 ## 5. 啟動流程與相依性注入
@@ -462,11 +462,12 @@ public interface IPageMosaicService
 | `ThemeManager` | 十款主題色彩調色盤，獨立套用顯示模式與顏色主題至視覺根元素動態資源。 |
 | `WindowStateHelper` | 取得 `AppWindow`、設定圖示、依 `DisplayArea.WorkArea` 還原與保存視窗狀態。 |
 | `NativeFileDialogHelper` | 以 Win32 `comdlg32.dll` 的 `GetOpenFileNameW` 實作圖片選取對話框並記憶上次資料夾。 |
-| `NativeCursorHelper` | 以 `LoadCursorFromFile` 載入自訂握拳游標（`Assets/Cursors/PanGrabbing.cur`），透過 `IInputCursorStaticsInterop.CreateFromHCursor` 轉為 WinUI 3 `InputCursor`，於平移期間套用至 `CursorGrid`（`ProtectedCursor`）。 |
+| `NativeCursorHelper` | 建立並快取 WinUI 3 系統內建搬移游標（`InputSystemCursor.Create(InputSystemCursorShape.SizeAll)`），於平移期間套用至 `CursorGrid`（`ProtectedCursor`）。 |
 | `WatermarkLayoutHelper` | 浮水印字級（16–96 pt）、不透明度、旋轉角度夾限，位置預設邊界與全頁平鋪中心計算。 |
 | `RenderScaleHelper` / `PageBrowserZoomHelper` | 螢幕 DPI 縮放與頁面瀏覽縮圖縮放（50%～250%）、縮圖渲染寬度分桶計算。 |
 | `ViewportZoomAnchorCalculator` | `Ctrl` + 滾輪縮放的指標錨點與目標捲動位移換算。 |
 | `PdfTextSearchHelper` | 跨頁搜尋結果比對、前後跳轉與文字命中範圍計算。 |
+| `PdfTextSelectionHelper` | 直接選取文字：旋轉座標命中、視覺行聚類與多欄分段排序、異常字元框過濾、雙擊選字擴展、文字擷取與反白矩形合併。 |
 | `InteractionStateMachine` | 頁面互動狀態（平移、拖曳、框選等）轉換管理。 |
 | `WinUiPrintHelper` | 以 WinUI 3 `PrintManager`／`PrintDocument` 開啟系統列印介面並輸出頁面影像。 |
 | `OcrImageHelper` | 依 OCR 引擎上限計算渲染寬度、裁切並依頁面旋轉角度轉正 BGRA 影像。 |
@@ -525,7 +526,7 @@ flowchart LR
 - `OutputType`：`WinExe`、`AssemblyName`：`SimplePdfEditor`、`RootNamespace`：`Com.Mark.SimplePdfEditor`
 - `UseWinUI`：`true`、`EnableMsixTooling`：`false`、`WindowsPackageType`：`None`、`WindowsAppSDKSelfContained`：`false`
 - `DefaultLanguage`：`zh-Hant`、`ApplicationIcon`：`Assets\AppIcon.ico`、`ApplicationManifest`：`app.manifest`
-- 輸出複製項目：`Assets\AppIcon.ico`、`Assets\AppIcon.png`、`Assets\Cursors\PanGrabbing.cur`、`appsettings.json`。
+- 輸出複製項目：`Assets\AppIcon.ico`、`Assets\AppIcon.png`、`appsettings.json`。
 - `IncludeWinUIResourcesInPublish`：非自包含發佈時補齊 `SimplePdfEditor.pri` 與 `**\*.xbf`，避免遺漏 WinUI 資源而啟動失敗。
 
 ### 9.3 常用指令

@@ -85,6 +85,31 @@ internal static class PdfiumNative
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool FPDF_PageToDevice(
+        nint page,
+        int startX,
+        int startY,
+        int sizeX,
+        int sizeY,
+        int rotate,
+        double pageX,
+        double pageY,
+        out int deviceX,
+        out int deviceY);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct FS_MATRIX
+    {
+        public float A;
+        public float B;
+        public float C;
+        public float D;
+        public float E;
+        public float F;
+    }
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool FPDFText_GetCharBox(
         nint textPage,
         int index,
@@ -92,4 +117,25 @@ internal static class PdfiumNative
         out double right,
         out double bottom,
         out double top);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern double FPDFText_GetFontSize(nint textPage, int index);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool FPDFText_GetCharOrigin(
+        nint textPage,
+        int index,
+        out double x,
+        out double y);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern float FPDFText_GetCharAngle(nint textPage, int index);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool FPDFText_GetMatrix(
+        nint textPage,
+        int index,
+        out FS_MATRIX matrix);
 }

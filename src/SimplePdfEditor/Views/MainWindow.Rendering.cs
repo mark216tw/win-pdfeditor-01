@@ -42,6 +42,7 @@ public sealed partial class MainWindow : Window
         _pageHosts.Clear();
         PagesStackPanel.Children.Clear();
         _annotationImageCache.Clear();
+        ClearDirectTextSelection();
         _pendingScrollTargetOffset = null;
         _isPendingScrollTargetQueued = false;
 
@@ -479,6 +480,7 @@ public sealed partial class MainWindow : Window
         overlayCanvas.PointerPressed += PageOverlayCanvas_PointerPressed;
         overlayCanvas.PointerMoved += PageOverlayCanvas_PointerMoved;
         overlayCanvas.PointerReleased += PageOverlayCanvas_PointerReleased;
+        overlayCanvas.RightTapped += PageOverlayCanvas_RightTapped;
 
         host.SurfaceGrid = surfaceGrid;
         host.PageImage = pageImage;
@@ -505,6 +507,7 @@ public sealed partial class MainWindow : Window
         host.OverlayCanvas.PointerPressed -= PageOverlayCanvas_PointerPressed;
         host.OverlayCanvas.PointerMoved -= PageOverlayCanvas_PointerMoved;
         host.OverlayCanvas.PointerReleased -= PageOverlayCanvas_PointerReleased;
+        host.OverlayCanvas.RightTapped -= PageOverlayCanvas_RightTapped;
         host.OverlayCanvas.Tag = null;
         host.PageImage.Source = null;
 
@@ -547,7 +550,9 @@ public sealed partial class MainWindow : Window
             }
 
             if (host.PageIndex == _selectedAnnotationPageIndex || ReferenceEquals(_editDragHost, host)
-                || (_isDrawing && ReferenceEquals(_drawingHost, host)))
+                || (_isDrawing && ReferenceEquals(_drawingHost, host))
+                || host.PageIndex == _directTextSelectionPageIndex
+                || ReferenceEquals(_directTextSelectionHost, host))
             {
                 continue;
             }
@@ -790,7 +795,7 @@ public sealed partial class MainWindow : Window
     {
         _isPanning = false;
         _interactionState.Exit(InteractionMode.Panning);
-        PageViewportHost.Cursor = null;
+        UpdateViewportCursor();
         if (pointer is not null)
         {
             PageViewportHost.ReleasePointerCapture(pointer);

@@ -449,6 +449,7 @@ public sealed partial class MainWindow : Window
                 EndPanning();
                 ResetSearchState();
                 ClearAnnotationSelection(renderPrevious: false);
+                ClearDirectTextSelection();
                 AttachActiveDocument(_viewModel.ActiveDocument);
                 SyncDocumentTabs();
                 UpdateUiState();
@@ -461,7 +462,13 @@ public sealed partial class MainWindow : Window
                 break;
 
             case nameof(MainViewModel.ViewMode):
+                if (_viewModel.IsPageBrowserMode)
+                {
+                    ClearDirectTextSelection();
+                }
+
                 ApplyDocumentViewMode();
+                UpdateViewportCursor();
                 break;
 
             case nameof(MainViewModel.PageBrowserZoomFactor):
@@ -484,7 +491,13 @@ public sealed partial class MainWindow : Window
                     ClearAnnotationSelection();
                 }
 
+                if (!_viewModel.IsSelectTextMode)
+                {
+                    ClearDirectTextSelection();
+                }
+
                 UpdateToolToggleState();
+                UpdateViewportCursor();
                 break;
 
             case nameof(MainViewModel.IsInfoBarOpen):
@@ -685,6 +698,7 @@ public sealed partial class MainWindow : Window
         MenuInsertBlankItem.IsEnabled = hasDoc;
         MenuDeletePageItem.IsEnabled = doc?.CanDeletePage ?? false;
         MenuToolsBrowseItem.IsEnabled = hasDoc;
+        MenuToolsSelectTextItem.IsEnabled = hasDoc;
         MenuToolsTextItem.IsEnabled = hasDoc;
         MenuToolsHighlightItem.IsEnabled = hasDoc;
         MenuToolsWhiteoutItem.IsEnabled = hasDoc;
@@ -705,12 +719,14 @@ public sealed partial class MainWindow : Window
         MenuPrintAllItem.IsEnabled = hasDoc;
         MenuFindItem.IsEnabled = hasDoc;
         MenuCopyPageTextItem.IsEnabled = hasDoc;
+        UpdateTextSelectionMenuState();
         CopyPageTextButton.IsEnabled = hasDoc;
         MenuCopyAnnotationItem.IsEnabled = hasDoc && _selectedAnnotationId.HasValue;
         MenuPasteAnnotationItem.IsEnabled = hasDoc && _copiedAnnotation is not null;
 
         ToolbarSaveButton.IsEnabled = hasDoc;
         ToolbarBrowseToggle.IsEnabled = hasDoc;
+        ToolbarSelectTextToggle.IsEnabled = hasDoc;
         ToolbarTextToggle.IsEnabled = hasDoc;
         ToolbarHighlightToggle.IsEnabled = hasDoc;
         ToolbarInkToggle.IsEnabled = hasDoc;
@@ -751,11 +767,13 @@ public sealed partial class MainWindow : Window
         UpdateViewModeToggleVisual();
 
         UpdateToolToggleState();
+        UpdateViewportCursor();
     }
 
     private void UpdateToolToggleState()
     {
         ToolbarBrowseToggle.IsChecked = _viewModel.IsBrowseMode;
+        ToolbarSelectTextToggle.IsChecked = _viewModel.IsSelectTextMode;
         ToolbarTextToggle.IsChecked = _viewModel.IsTextMode;
         ToolbarHighlightToggle.IsChecked = _viewModel.IsHighlightMode;
         ToolbarWhiteoutToggle.IsChecked = _viewModel.IsWhiteoutMode;

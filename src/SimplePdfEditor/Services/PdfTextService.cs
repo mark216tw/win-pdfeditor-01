@@ -131,6 +131,18 @@ public sealed class PdfTextService : IPdfTextService, IDisposable
         return textPage?.Text ?? string.Empty;
     }
 
+    public async Task<PdfTextPage?> GetTextPageAsync(PdfPageModel page, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        if (page.IsBlankPage || string.IsNullOrWhiteSpace(page.SourceFilePath))
+        {
+            return null;
+        }
+
+        return await GetOrExtractPageAsync(page.SourceFilePath, page.SourcePageIndex, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     public async Task<string> GetTextInRegionAsync(
         PdfPageModel page,
         NormalizedRect visualRegion,

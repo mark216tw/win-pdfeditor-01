@@ -12,6 +12,8 @@ public interface IPdfTextService
 
     Task<string> GetPageTextAsync(PdfPageModel page, CancellationToken cancellationToken = default);
 
+    Task<PdfTextPage?> GetTextPageAsync(PdfPageModel page, CancellationToken cancellationToken = default);
+
     Task<string> GetTextInRegionAsync(
         PdfPageModel page,
         NormalizedRect visualRegion,

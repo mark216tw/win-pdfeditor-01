@@ -320,4 +320,14 @@
   <data name="InfoOcrNoText" xml:space="preserve"><value>未辨識到任何文字。</value></data>
   <data name="ErrorOcrFailed" xml:space="preserve"><value>OCR 辨識失敗：{0}</value></data>
   <data name="ErrorOcrExportFailed" xml:space="preserve"><value>匯出 OCR 文字檔失敗：{0}</value></data>
+
+  <!-- 直接選取文字 -->
+  <data name="MenuToolsSelectText.Text" xml:space="preserve"><value>選取文字 (S)</value></data>
+  <data name="ToolbarSelectText.Label" xml:space="preserve"><value>選取文字</value></data>
+  <data name="ToolbarSelectText.ToolTipService.ToolTip" xml:space="preserve"><value>選取文字（S，按住左鍵拖曳選取，Ctrl+C 或右鍵複製）</value></data>
+  <data name="MenuEditCopySelectedText.Text" xml:space="preserve"><value>複製選取文字</value></data>
+  <data name="TextSelectionMenuCopy" xml:space="preserve"><value>複製選取文字 (Ctrl+C)</value></data>
+  <data name="TextSelectionMenuSelectAll" xml:space="preserve"><value>全選本頁文字 (Ctrl+A)</value></data>
+  <data name="TextSelectionMenuClear" xml:space="preserve"><value>取消選取</value></data>
+  <data name="StatusTextSelectedFormat" xml:space="preserve"><value>已選取 {0} 個字元（按 Ctrl+C 或右鍵複製）</value></data>
 </root>

@@ -4,6 +4,110 @@
 
 ---
 
+## 2026-12-16 - v1.16.3（修正選取中文字出現大片藍色色塊）
+
+### 目標
+修正「選取英文字正常，但選取中文字仍出現一大片藍色色塊」的問題。
+
+### 變更
+- `Services/PdfiumNative.cs`、`Services/PdfiumTextService.cs`：新增 `FPDFText_GetFontSize`、`FPDFText_GetCharOrigin`、`FPDFText_GetCharAngle`、`FPDFText_GetMatrix` 互通，並在 `ExtractPageInternal` 加入 `SanitizeCharBox`，針對部分 CJK CIDFont 因 `FontBBox` 過大導致 `FPDFText_GetCharBox` 回傳異常超高／超寬邊界的情況，依實際字級（em × 矩陣縮放）與基線原點裁切至合理字身範圍（支援 0°／90°／180°／270°）。
+- `Helpers/PdfTextSelectionHelper.cs`：
+  - 修正視覺行聚類（`LineCluster`）對全高中文字與緊密行距的雪球合併問題：改以列平均上下界（`AverageTop`／`AverageBottom`）取代會不斷擴張的 `MinTop`／`MaxBottom`，收緊中心線距離門檻（`0.65` → `0.35`），重疊判斷同步要求中心線距離上限，並挑選中心線最接近的視覺行。
+  - 限制每一視覺區段的 `CleanTop`／`CleanBottom` 在中位中心線 ± `0.85 * medianHeight` 範圍內，避免個別偏移字元撐高整行反白。
+- `tests/SimplePdfEditor.Tests/PdfTextSelectionTests.cs`：新增真實 PDFium 多行中文選取與「緊密行距高外框中文段落不合併成大色塊」兩項回歸測試。
+- `README.md`、`docs/USER_GUIDE.md`、`docs/ARCHITECTURE.md`、`docs/DESIGN.md`：補上 v1.16 直接選取文字功能、快捷鍵與元件說明。
+- `Directory.Build.props`、`CHANGELOG.md`、`RELEASE_NOTES.md`：版本遞增為 `1.16.3`。
+
+### 問題與解法
+- 英文小寫字高約僅字級的 0.5 倍且多為標準字型，而中文全形字高可達 1.0–1.3 倍以上，且部分 CJK CIDFont（如 Noto Sans CJK、微軟正黑體、細明體或未內嵌 CID 字型）的 `FontBBox` 遠大於實際字級；這會使 `FPDFText_GetCharBox` 膨脹，並觸發 `LineCluster` 的 `centerDelta <= 0.65*h` 與 `MaxBottom` 聯集重疊判斷，將整段多行中文雪球式合併為同一列，拖曳幾個中文字就畫出覆蓋多行的大片藍塊 → 同時在 PDFium 擷取層依字級與原點正規化異常字元框，並在視覺行聚類層改用平均上下界與嚴格行中心門檻後徹底解決。
+
+### 待辦
+- 尚待使用者於原本出現中文藍塊的 PDF 上實機確認選取效果。
+
+---
+
+## 2026-12-16 - v1.16.2（修正多欄版面選取文字跨欄大範圍不連續藍塊）
+
+### 目標
+修正 v1.16.1 後仍出現的「選取文字時出現較大範圍且不連續藍色區塊」問題，特別是雙欄／多欄與表格版面 PDF。
+
+### 變更
+- `Models/PdfVisualTextLayout.cs`：`VisualLine` 新增 `MedianWidth`。
+- `Helpers/PdfTextSelectionHelper.cs`：
+  - 同一視覺列依水平大間距再切成多個 `LineSegment`，並以欄優先的遞迴 XY-cut（垂直切割優先、需具備左右並排重疊）排定視覺閱讀順序，讓跨欄選取不再包含其他欄位文字。
+  - 強化異常字元框過濾：收緊空白與字元長寬上限、以全域中位數排除超大佔位框，並依列中位字寬限制單一字元寬度，避免單一異常字元撐出大片藍色區塊。
+  - 反白矩形改以區段為單位合併，跨欄或跨區段不再合併成大型色塊。
+- `tests/SimplePdfEditor.Tests/PdfTextSelectionTests.cs`：新增多欄選取僅留在原欄、異常超寬字元不擴張反白的回歸測試。
+- `Directory.Build.props`、`CHANGELOG.md`、`RELEASE_NOTES.md`：版本遞增為 `1.16.2`。
+
+### 問題與解法
+- v1.16.1 只以水平中心線聚類列，雙欄／表格中同一水平列會把左右欄文字串成同一行，跨行選取時索引範圍會夾帶右欄文字而出現跨欄、不連續的藍色區塊 → 先依列內水平大間距切段，再以欄優先順序排序並限制異常字元寬度後解決。
+
+### 待辦
+- 尚待使用者於實際多欄／表格 PDF 上實機確認選取反白範圍。
+
+---
+
+## 2026-12-16 - v1.16.1（修正選取文字出現大範圍且不連續藍色色塊）
+
+### 目標
+修正直接選取文字時出現較大範圍且不連續的藍色色塊、導致難以辨識實際選取文字的問題。
+
+### 變更
+- `Services/PdfiumNative.cs`、`Services/PdfiumTextService.cs`：新增 `FPDF_PageToDevice` 互通並用於轉換字元邊界（同時略過控制字元邊界），確保字元座標與 `FPDF_RenderPageBitmap` 渲染結果（含 CropBox 偏移與 PDF 內建旋轉）完全對齊。
+- `Models/PdfVisualTextLayout.cs`、`Helpers/PdfTextSelectionHelper.cs`：將選取模型改為視覺閱讀順序的「視覺行聚類」版面（先投影到視覺座標並依行聚類、行內由左至右排序），過濾異常超大空白／佔位框，並以每行中位數高度限制反白高度上限，避免個別異常字元或亂序 PDF 文字串流造成跨區跳動與超大色塊。
+- `Views/MainWindow.TextSelection.cs`：改用快取的 `PdfVisualTextLayout` 進行即時命中與反白更新，並將選取反白透明度由 `92` 調整為更清透的 `64`（約 25% 不透明度），讓底層文字保持清晰易讀。
+- `tests/SimplePdfEditor.Tests/PdfTextSelectionTests.cs`：新增亂序 PDF 文字串流、異常超大空白框與過高字元限制等回歸測試。
+- `Directory.Build.props`、`CHANGELOG.md`、`RELEASE_NOTES.md`：版本遞增為 `1.16.1`。
+
+### 問題與解法
+- 原實作直接以 PDF 原始文字串流索引 `[anchor..focus]` 選取，且直接以 `left / width` 換算 `FPDFText_GetCharBox` 座標、未過濾異常超大字元框 → 在文字串流亂序、具 CropBox 偏移或含異常空白字元框的 PDF 上，拖曳會跨區選中無關段落並產生不連續的大片深藍方塊。改用 `FPDF_PageToDevice` 精準對齊渲染像素，並建立視覺行排序與行高正規化後徹底解決。
+
+### 待辦
+- 尚待使用者於原本出現色塊的 PDF 上實機確認選取反白與文字可讀性。
+
+---
+
+## 2026-12-16 - v1.16.0（新增直接選取文字與複製功能）
+
+### 目標
+新增專屬的「選取文字」工具模式，讓使用者可直接以滑鼠左鍵在 PDF 頁面上逐字拖曳選取或雙擊選字，保留反白選取範圍並透過 `Ctrl+C`、右鍵選單或「編輯」選單複製文字。
+
+### 變更
+- `Services/IPdfTextService.cs`、`Services/PdfiumTextService.cs`、`Services/PdfTextService.cs`：新增 `GetTextPageAsync`，回傳快取的頁面字元與邊界資訊（PDFium 優先，自動降級 PdfPig）。
+- `Helpers/PdfTextSelectionHelper.cs`：新增文字選取純邏輯輔助工具，實作考量旋轉角度（0°／90°／180°／270°）的游標命中字元定位、雙擊英文／CJK 詞彙擴展、全頁範圍計算、跨行文字擷取與同行反白矩形合併。
+- `Models/EditorToolMode.cs`、`ViewModels/MainViewModel.cs`、`Helpers/NativeCursorHelper.cs`：新增 `EditorToolMode.SelectText`、`IsSelectTextMode` 與 I-Beam 游標（`InputSystemCursorShape.IBeam`）。
+- `Views/MainWindow.TextSelection.cs`、`Views/MainWindow.xaml`、`Views/MainWindow.xaml.cs`、`Views/MainWindow.Annotations.cs`、`Views/MainWindow.Rendering.cs`、`Views/MainWindow.Search.cs`、`Strings/zh-Hant/Resources.resw`：新增工具列「選取文字」切換按鈕（快捷鍵 `S`）、「工具 → 選取文字」與「編輯 → 複製選取文字」選單項目、即時文字反白選取層、雙擊選字、`Ctrl+C` 複製、`Ctrl+A` 全選本頁文字、`Esc` 取消選取與頁面右鍵選單（複製／全選／取消選取）。
+- `tests/SimplePdfEditor.Tests/PdfTextSelectionTests.cs`、`tests/SimplePdfEditor.Tests/PageBrowserZoomTests.cs`：補齊文字選取命中、旋轉頁座標、跨行擷取、雙擊選字與選取矩形合併等單元測試。
+- `Directory.Build.props`、`CHANGELOG.md`、`RELEASE_NOTES.md`：版本遞增為 `1.16.0` 並同步異動紀錄。
+
+### 問題與解法
+- 選取文字模式下若頁面上方覆蓋有螢光筆等既有標註，標註元素的 `PointerPressed`／`DoubleTapped`／`RightTapped` 會攔截事件導致無法選取底層文字 → 於標註互動事件偵測 `_viewModel.IsSelectTextMode` 時直接略過且不設 `e.Handled`，讓指標事件穿透至 `OverlayCanvas`。
+
+### 待辦
+- 尚待使用者於 Windows 11 實機以實際 PDF（含中英文混排、多欄與旋轉頁）確認逐字拖曳選取、雙擊選字與複製體驗。
+
+---
+
+## 2026-12-16 - v1.15.1（頁面上按住左鍵拖曳平移改為系統內建搬移游標）
+
+### 目標
+將瀏覽模式在頁面上按住滑鼠左鍵拖曳平移時的滑鼠游標，由自訂握拳游標（`PanGrabbing.cur`）改為 Windows 系統內建的搬移游標（`InputSystemCursorShape.SizeAll`）。
+
+### 變更
+- `Helpers/NativeCursorHelper.cs`：移除 `PanGrabbing.cur` 載入、Win32 `LoadCursorFromFile`／`DestroyCursor` 與 `IInputCursorStaticsInterop.CreateFromHCursor` 互通程式碼，改為直接建立並快取 WinUI 3 系統內建搬移游標 `InputSystemCursor.Create(InputSystemCursorShape.SizeAll)`。
+- `Assets/Cursors/PanGrabbing.cur`、`SimplePdfEditor.csproj`：移除不再使用的自訂游標檔與輸出複製項目。
+- `Directory.Build.props`：版本遞增為 `1.15.1`（`FileVersion` 同步為 `1.15.1.0`）。
+- `CHANGELOG.md`、`RELEASE_NOTES.md`、`README.md`、`docs/USER_GUIDE.md`、`docs/ARCHITECTURE.md`、`docs/DESIGN.md`：更新拖曳平移游標說明。
+
+### 問題與解法
+- 無；沿用 `CursorGrid.Cursor`（`UIElement.ProtectedCursor`）與 `EndPanning` 生命週期管理，直接使用 WinUI 3 原生 `InputSystemCursorShape.SizeAll` 更簡潔且無需自訂 `.cur` 與 COM 互通。
+
+### 待辦
+- 尚待使用者於 Windows 11 實機確認左鍵按住拖曳平移時系統搬移游標的顯示效果。
+
+---
+
 ## 2026-12-16 - v1.15.0（更新專案文件並提交 GitHub Release）
 
 ### 目標

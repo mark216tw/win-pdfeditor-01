@@ -50,6 +50,7 @@ public sealed partial class MainWindow : Window
         _editSelectionFrame = null;
         host.IsOverlayRendered = true;
         DrawSearchHighlights(canvas, host.PageIndex, canvasWidth, canvasHeight);
+        DrawDirectTextSelectionHighlights(canvas, host.PageIndex, canvasWidth, canvasHeight);
         var zoom = _viewModel.ActiveDocument?.ZoomFactor ?? 1.0;
         var displayScale = zoom * PageDisplayScale;
 
@@ -321,6 +322,11 @@ public sealed partial class MainWindow : Window
             {
                 element.PointerPressed += (_, e) =>
                 {
+                    if (_viewModel.IsSelectTextMode)
+                    {
+                        return;
+                    }
+
                     var pt = e.GetCurrentPoint(canvas);
                     if (!pt.Properties.IsLeftButtonPressed)
                     {
@@ -340,6 +346,11 @@ public sealed partial class MainWindow : Window
 
                 element.DoubleTapped += async (_, e) =>
                 {
+                    if (_viewModel.IsSelectTextMode)
+                    {
+                        return;
+                    }
+
                     e.Handled = true;
                     SelectAnnotation(host.PageIndex, capturedAnnotation.Id);
                     if (capturedAnnotation.Kind == AnnotationKind.Text)
@@ -360,6 +371,11 @@ public sealed partial class MainWindow : Window
             // 右鍵選單（編輯文字／更換圖片／刪除標註）
             element.RightTapped += (_, e) =>
             {
+                if (_viewModel.IsSelectTextMode)
+                {
+                    return;
+                }
+
                 e.Handled = true;
                 ShowAnnotationContextMenu(host, capturedAnnotation, capturedElement, e.GetPosition(capturedElement));
             };
@@ -801,6 +817,14 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        // 選取文字模式：直接拖曳選取或雙擊選字
+        if (_viewModel.IsSelectTextMode)
+        {
+            e.Handled = true;
+            await BeginDirectTextSelectionAsync(host, canvas, point.Position, e.Pointer);
+            return;
+        }
+
         // 瀏覽模式：Shift + 左鍵拖曳框選文字複製，否則點擊空白處取消選取
         if (_viewModel.IsBrowseMode)
         {
@@ -986,6 +1010,14 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        // 處理直接選取文字拖曳
+        if (_isDraggingDirectTextSelection && ReferenceEquals(_directTextSelectionHost, host))
+        {
+            UpdateDirectTextSelectionMove(host, e.GetCurrentPoint(canvas).Position);
+            e.Handled = true;
+            return;
+        }
+
         // 處理瀏覽模式文字框選拖曳
         if (_isSelectingText && _textSelectionHost == host && _textSelectionRectElement is not null)
         {
@@ -1132,6 +1164,14 @@ public sealed partial class MainWindow : Window
     {
         if (sender is not Canvas { Tag: PageViewHost host } canvas)
         {
+            return;
+        }
+
+        // 完成直接選取文字拖曳
+        if (_isDraggingDirectTextSelection && ReferenceEquals(_directTextSelectionHost, host))
+        {
+            EndDirectTextSelection(host, canvas, e.Pointer);
+            e.Handled = true;
             return;
         }
 

@@ -454,6 +454,20 @@ public sealed partial class MainWindow : Window
 
         if (ctrlDown && !altDown && !isTextInputFocused)
         {
+            if (e.Key == VirtualKey.C && HasDirectTextSelection)
+            {
+                CopyDirectSelectedText();
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key == VirtualKey.A && _viewModel.IsSelectTextMode)
+            {
+                await SelectAllTextOnCurrentPageAsync();
+                e.Handled = true;
+                return;
+            }
+
             if (e.Key == VirtualKey.C && _selectedAnnotationId.HasValue)
             {
                 CopySelectedAnnotationInternal();
@@ -479,6 +493,13 @@ public sealed partial class MainWindow : Window
             if (SearchPanel.Visibility == Visibility.Visible)
             {
                 CloseSearchPanel();
+                e.Handled = true;
+                return;
+            }
+
+            if (HasDirectTextSelection)
+            {
+                ClearDirectTextSelection();
                 e.Handled = true;
                 return;
             }
@@ -521,6 +542,10 @@ public sealed partial class MainWindow : Window
         {
             case VirtualKey.V:
                 _viewModel.SelectTool(EditorToolMode.Browse);
+                e.Handled = true;
+                break;
+            case VirtualKey.S:
+                _viewModel.SelectTool(EditorToolMode.SelectText);
                 e.Handled = true;
                 break;
             case VirtualKey.T:

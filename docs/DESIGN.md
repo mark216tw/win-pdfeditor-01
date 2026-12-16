@@ -170,9 +170,10 @@ stateDiagram-v2
     AnnotationSelected --> Idle: Esc / 點擊空白
 ```
 
-- 平移：`PageViewportHost` 接收 `PointerPressed/Moved/Released/CaptureLost`，按下時以自訂握拳游標（`NativeCursorHelper`）取代箭頭，位移套用至 `ScrollViewer.ChangeView`。
+- 平移：`PageViewportHost` 接收 `PointerPressed/Moved/Released/CaptureLost`，按下時以系統內建搬移游標（`NativeCursorHelper`／`InputSystemCursorShape.SizeAll`）取代箭頭，位移套用至 `ScrollViewer.ChangeView`。
 - 平移與標註拖曳不衝突：標註元素的 `PointerPressed` 會設定 `e.Handled = true`；`PageViewportHost` 僅在未被標註處理時啟動平移。
 - 瀏覽模式 `Shift` + 左鍵拖曳：框選頁面區域（半透明選取框），放開後以 `IPdfTextService.GetTextInRegionAsync` 擷取範圍文字並複製到剪貼簿。
+- 選取文字模式（`S`）：游標顯示 I-Beam，以 `IPdfTextService.GetTextPageAsync` 取得字元版面，經 `PdfTextSelectionHelper` 建構視覺行／多欄區段後提供拖曳逐字選取、雙擊選字、`Ctrl+A` 全選、`Esc` 取消及 `Ctrl+C`／右鍵複製；反白保留於頁面上。
 - 選取標註時：`Ctrl+C`／`Ctrl+V` 複製貼上標註（貼上位於目前頁面並自動選取），方向鍵微調位置（`Shift` 加速）。
 
 ### 5.2 拖曳繪製（Ink／Rectangle／Ellipse／Highlight／Whiteout／Mosaic）

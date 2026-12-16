@@ -62,6 +62,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsBrowseMode))]
+    [NotifyPropertyChangedFor(nameof(IsSelectTextMode))]
     [NotifyPropertyChangedFor(nameof(IsTextMode))]
     [NotifyPropertyChangedFor(nameof(IsHighlightMode))]
     [NotifyPropertyChangedFor(nameof(IsWhiteoutMode))]
@@ -130,6 +131,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     public bool IsBrowseMode => SelectedToolMode == EditorToolMode.Browse;
 
+    public bool IsSelectTextMode => SelectedToolMode == EditorToolMode.SelectText;
+
     public bool IsTextMode => SelectedToolMode == EditorToolMode.Text;
 
     public bool IsHighlightMode => SelectedToolMode == EditorToolMode.Highlight;
@@ -150,7 +153,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     public double MaxZoom => _options.MaxZoom;
 
-    public bool IsAnnotationToolActive => SelectedToolMode != EditorToolMode.Browse;
+    public bool IsAnnotationToolActive => SelectedToolMode is not (EditorToolMode.Browse or EditorToolMode.SelectText);
 
     public bool HasAnyUnsavedDocuments => Documents.Any(d => d.IsDirty);
 
