@@ -12,6 +12,8 @@ public interface IDialogService
 
     Task<string?> PickSaveImageFileAsync(string suggestedFileName, bool asJpeg);
 
+    Task<string?> PickSaveTextFileAsync(string suggestedFileName);
+
     Task<string?> PromptPdfPasswordAsync(string filePath, bool isIncorrectPassword);
 
     Task<bool> ConfirmActionAsync(string title, string message, string primaryButtonText, string closeButtonText);

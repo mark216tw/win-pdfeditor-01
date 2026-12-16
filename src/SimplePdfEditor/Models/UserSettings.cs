@@ -22,5 +22,8 @@ public sealed class UserSettings
     /// <summary>儲存時保留可編輯標註旁檔（.annotations.json），否則將標註扁平化寫入 PDF。</summary>
     public bool PreserveEditableAnnotations { get; set; } = true;
 
+    /// <summary>OCR 辨識語言標籤（例如 zh-Hant、en-US；空字串表示跟隨 Windows 系統語言）。</summary>
+    public string OcrLanguageTag { get; set; } = string.Empty;
+
     public List<string> RecentFiles { get; set; } = [];
 }

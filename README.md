@@ -19,6 +19,7 @@
 - **標準／頁面瀏覽檢視模式**：右上角翻頁按鈕旁可切換兩種模式；「頁面瀏覽」以網格顯示全部頁面縮圖，雙擊縮圖即可回到標準檢視並開啟該頁，並支援 `Ctrl` + 滑鼠滾輪或狀態列按鈕縮放縮圖（50%～250%）。
 - **縮圖側邊欄**：左側縮圖預覽、快速跳頁與收合；支援 `Ctrl`／`Shift` 多選、拖曳排序，右鍵可批次旋轉／複製／插入空白頁／匯出／刪除；上方頁碼控制項可點擊開啟跳頁清單並直接跳至指定頁面。
 - **文字搜尋與複製**：`Ctrl+F` 開啟搜尋列，跨頁搜尋並以醒目提示標示相符位置，可前後跳轉；可複製目前頁面文字，或在瀏覽模式以 `Shift` + 左鍵拖曳框選區域複製文字；可匯出目前頁面為 PNG／JPG，並可透過 Windows 原生列印介面列印目前／全部頁面。
+- **離線 OCR 文字辨識**：針對掃描影像 PDF 提供區域框選（快捷鍵 `X`）、目前頁面與整份文件批次 OCR；使用 Windows 11 內建離線引擎（支援 x64／ARM64），可切換辨識語言重新辨識、編輯結果、複製全部或匯出 UTF-8 `.txt`，整份文件辨識顯示進度並可取消。
 - **縮放與平移**：`Ctrl` + 滑鼠滾輪以指標所在位置為中心縮放；點擊縮放百分比可符合視窗寬度；瀏覽模式按住左鍵拖曳平移頁面（顯示 grabbing 握拳游標）。
 
 ### 頁面管理
@@ -45,6 +46,7 @@
 - **系統選單與工具列**：完整 `MenuBar`、主工具列（含依工具顯示的標註屬性）與 `...` 次要選單，以及常用快捷鍵。
 - **顯示模式與主題**：支援跟隨系統／淺色／深色，以及黃色護眼、經典藍、森林綠、暮色紫、中性灰、玫瑰粉、海洋青、日落橘、典雅紅、可可棕十款主題色彩。
 - **提示訊息**：操作成功或錯誤訊息顯示後自動隱藏（一般 3.5 秒、錯誤 6 秒），滑鼠移至訊息條時暫停倒數，亦可手動關閉。
+- **OCR 設定**：偏好設定可選擇 OCR 辨識語言（或跟隨 Windows 系統語言），設定自動保存。
 - **原生列印**：透過 WinUI 3 `PrintManager`／`PrintDocument` 開啟 Windows 系統列印預覽與設定對話框。
 - **視窗狀態記憶**：關閉時保存視窗位置、大小與最大化狀態，啟動時檢查螢幕工作區邊界後還原。
 - **未儲存保護**：分頁與視窗關閉前提醒儲存；分頁標題以 `*` 標示未儲存變更。
@@ -107,6 +109,7 @@ dotnet publish src/SimplePdfEditor/SimplePdfEditor.csproj -c Release -r win-arm6
 | `Ctrl+P` | 列印目前頁面 |
 | `V` / `T` / `H` / `N` | 瀏覽／文字／螢光筆／畫筆工具 |
 | `I` / `W` / `R` / `O` / `M` | 插入圖片／白色遮罩／矩形／橢圓／馬賽克工具 |
+| `X` | 區域 OCR 辨識工具 |
 | `Delete` | 刪除選取的標註（或縮圖右鍵選單中的選取頁面） |
 | `Esc` | 關閉搜尋列；取消選取標註 |
 
@@ -120,8 +123,8 @@ src/SimplePdfEditor/
   Views/                       # MainWindow.xaml(.cs) 與各 partial class
   ViewModels/                  # MainViewModel、DocumentTabViewModel、PageThumbnailViewModel
   Models/                      # PdfPageModel、PageAnnotation、WatermarkOptions、UserSettings 等
-  Services/                    # PDFium／WinRT 渲染、PDF 編輯、馬賽克、設定、檔案關聯、匯出、Undo/Redo
-  Helpers/                     # 版面與浮水印計算、主題、視窗狀態、縮放、原生列印與游標等
+  Services/                    # PDFium／WinRT 渲染、PDF 編輯、馬賽克、OCR、設定、檔案關聯、匯出、Undo/Redo
+  Helpers/                     # 版面與浮水印計算、OCR 影像與文字正規化、主題、視窗狀態、縮放、原生列印與游標等
   Styles/                      # Controls.xaml 與 Themes/DefaultColors.xaml
   Strings/zh-Hant/             # Resources.resw（繁體中文介面字串）
   Assets/                      # AppIcon.ico / AppIcon.png / Cursors/PanGrabbing.cur
@@ -142,6 +145,7 @@ docs/                          # 使用指南、架構、設計與開發紀錄
 | PDF 渲染 | PDFium（`PdfiumPdfRenderService`），降級為 Windows.Data.Pdf（`WinRtPdfRenderService`） | bblanchon.PDFium.Win32 161.0.8206／Windows 11 內建 |
 | PDF 編輯 | PDFsharp（MIT） | 6.2.4 |
 | PDF 文字擷取／搜尋 | PDFium（`PdfiumTextService`），降級為 PdfPig（Apache-2.0） | 0.1.16 |
+| OCR 文字辨識 | Windows 11 內建 `Windows.Media.Ocr`（離線） | 系統內建 |
 | 測試 | xUnit | 2.9.3 |
 
 ## 文件索引
@@ -166,7 +170,8 @@ docs/                          # 使用指南、架構、設計與開發紀錄
 
 - 支援 Windows 11 x64／ARM64；ARM64 版本目前完成編譯與封裝驗證，尚未於 ARM64 裝置上實測。
 - 預設儲存模式會將可編輯標註內嵌於 PDF 中繼資料中，PDF 頁面本身不包含標註外觀；若關閉此設定或匯出扁平化 PDF，標註才會寫入頁面內容但重開後無法再以標註物件編輯。原始 PDF 內嵌文字與字型串流不會被重排或修改；匯出單頁或合併時標註會扁平化寫入。
-- 文字搜尋依賴 PDF 內嵌文字層，掃描影像 PDF 需先 OCR；目前不支援表單填寫。
+- 文字搜尋依賴 PDF 內嵌文字層；掃描影像 PDF 可先用 OCR 辨識文字，目前不支援表單填寫。
+- OCR 辨識語言取決於 Windows 已安裝的 OCR 語言包，缺少所需語言時需於 Windows 設定安裝；OCR 結果僅供複製或匯出 `.txt`，不會回寫為 PDF 文字層。
 - 列印透過 Windows 系統列印介面處理，實際可選印表機、份數與頁面範圍依系統列印對話框而定。
 - 手繪畫筆不支援選取後再編輯；浮水印、文字、螢光筆、白色遮罩、矩形、橢圓、圖片與馬賽克則可選取再編輯。
 - 馬賽克影像取自原始 PDF 頁面渲染內容；空白頁不支援馬賽克。

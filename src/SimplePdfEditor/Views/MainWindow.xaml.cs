@@ -79,6 +79,7 @@ public sealed partial class MainWindow : Window
     private readonly MainViewModel _viewModel;
     private readonly IPdfRenderService _renderService;
     private readonly IPageMosaicService _pageMosaicService;
+    private readonly IPdfOcrService _pdfOcrService;
     private readonly IPdfTextService _pdfTextService;
     private readonly IResourceService _resourceService;
     private readonly IDialogService _dialogService;
@@ -180,6 +181,7 @@ public sealed partial class MainWindow : Window
         MainViewModel viewModel,
         IPdfRenderService renderService,
         IPageMosaicService pageMosaicService,
+        IPdfOcrService pdfOcrService,
         IPdfTextService pdfTextService,
         IResourceService resourceService,
         IDialogService dialogService,
@@ -190,6 +192,7 @@ public sealed partial class MainWindow : Window
         _viewModel = viewModel;
         _renderService = renderService;
         _pageMosaicService = pageMosaicService;
+        _pdfOcrService = pdfOcrService;
         _pdfTextService = pdfTextService;
         _resourceService = resourceService;
         _dialogService = dialogService;
@@ -200,7 +203,6 @@ public sealed partial class MainWindow : Window
         WindowStateHelper.ConfigureWindowIcon(_appWindow);
         _appWindow.Closing += AppWindow_Closing;
         var hwnd = WindowNative.GetWindowHandle(this);
-        NativeCursorHelper.Attach(hwnd);
         _dialogService.Initialize(hwnd, () => Content?.XamlRoot);
 
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
@@ -214,13 +216,7 @@ public sealed partial class MainWindow : Window
         {
             if (args.WindowActivationState == WindowActivationState.Deactivated)
             {
-                _isPanning = false;
-                _interactionState.Exit(InteractionMode.Panning);
-                NativeCursorHelper.Reset();
-            }
-            else
-            {
-                NativeCursorHelper.Attach(WindowNative.GetWindowHandle(this));
+                EndPanning();
             }
         };
 
@@ -450,8 +446,7 @@ public sealed partial class MainWindow : Window
         switch (e.PropertyName)
         {
             case nameof(MainViewModel.ActiveDocument):
-                _isPanning = false;
-                NativeCursorHelper.Reset();
+                EndPanning();
                 ResetSearchState();
                 ClearAnnotationSelection(renderPrevious: false);
                 AttachActiveDocument(_viewModel.ActiveDocument);
@@ -483,8 +478,7 @@ public sealed partial class MainWindow : Window
                 break;
 
             case nameof(MainViewModel.SelectedToolMode):
-                _isPanning = false;
-                NativeCursorHelper.Reset();
+                EndPanning();
                 if (!_viewModel.IsBrowseMode)
                 {
                     ClearAnnotationSelection();
@@ -698,6 +692,9 @@ public sealed partial class MainWindow : Window
         MenuToolsRectangleItem.IsEnabled = hasDoc;
         MenuToolsEllipseItem.IsEnabled = hasDoc;
         MenuToolsMosaicItem.IsEnabled = hasDoc;
+        MenuToolsOcrRegionItem.IsEnabled = hasDoc;
+        MenuToolsOcrPageItem.IsEnabled = hasDoc;
+        MenuToolsOcrDocumentItem.IsEnabled = hasDoc;
         MenuWatermarkItem.IsEnabled = hasDoc;
         MenuPageNumbersItem.IsEnabled = hasDoc;
         MenuImageItem.IsEnabled = hasDoc;
@@ -721,6 +718,7 @@ public sealed partial class MainWindow : Window
         ToolbarEllipseToggle.IsEnabled = hasDoc;
         ToolbarMosaicToggle.IsEnabled = hasDoc;
         ToolbarWhiteoutToggle.IsEnabled = hasDoc;
+        ToolbarOcrToggle.IsEnabled = hasDoc;
         ToolbarImageButton.IsEnabled = hasDoc;
         ToolbarUndoButton.IsEnabled = doc?.CanUndo ?? false;
         ToolbarRedoButton.IsEnabled = doc?.CanRedo ?? false;
@@ -765,6 +763,7 @@ public sealed partial class MainWindow : Window
         ToolbarRectangleToggle.IsChecked = _viewModel.IsRectangleMode;
         ToolbarEllipseToggle.IsChecked = _viewModel.IsEllipseMode;
         ToolbarMosaicToggle.IsChecked = _viewModel.IsMosaicMode;
+        ToolbarOcrToggle.IsChecked = _viewModel.IsOcrMode;
 
         var isPageBrowser = _viewModel.IsPageBrowserMode && _viewModel.HasActiveDocument;
         var selectedInfo = GetSelectedAnnotation();

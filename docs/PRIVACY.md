@@ -13,7 +13,7 @@
 
 | 資料 | 位置 | 用途 |
 | --- | --- | --- |
-| 使用者設定 | `%AppData%\Com.Mark.SimplePdfEditor\settings.json` | 視窗位置／大小／最大化狀態、顯示模式、主題色彩、側邊欄狀態、最近開啟檔案清單 |
+| 使用者設定 | `%AppData%\Com.Mark.SimplePdfEditor\settings.json` | 視窗位置／大小／最大化狀態、顯示模式、主題色彩、側邊欄狀態、OCR 辨識語言、最近開啟檔案清單 |
 | 暫存檔 | 儲存目標所在資料夾的 `.<檔名>.<GUID>.tmp`（或合併時的 `.merge.<GUID>.tmp`）、系統暫存目錄中的匯出／列印暫存檔 | 儲存、合併、匯出圖片或列印時先寫入暫存檔，完成或失敗後會嘗試刪除；啟動時清理過期暫存目錄 |
 | 可編輯標註 | 儲存後的 PDF 檔內的 `/SimplePdfEditorAnnotations` 中繼資料（舊版相容旁檔 `.annotations.json`） | 僅於啟用「保留可編輯標註」時寫入，用於重新開啟後還原標註；不包含密碼 |
 | `.pdf` 檔案關聯 | `HKCU\Software\Classes\...`、`HKCU\Software\RegisteredApplications`、`HKCU\Software\Com.Mark.SimplePdfEditor\Capabilities` | 僅於您主動在設定對話框註冊檔案關聯時寫入，可隨時解除 |
@@ -27,7 +27,7 @@
 
 ## 檔案處理
 
-- 所有 PDF 渲染、編輯、合併、匯出與馬賽克皆在您的本機電腦完成。
+- 所有 PDF 渲染、編輯、合併、匯出、馬賽克與 OCR 文字辨識皆在您的本機電腦完成；OCR 使用 Windows 11 內建離線引擎，影像不會上傳至任何伺服器。
 - 除非您執行儲存、另存新檔、合併或匯出，否則不會寫入您的 PDF 檔案。
 - 受密碼保護 PDF 的密碼僅暫存於程式記憶體中，關閉分頁即清除，不會寫入磁碟、設定檔或日誌。
 

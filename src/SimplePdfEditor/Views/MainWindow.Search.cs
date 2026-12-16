@@ -555,6 +555,10 @@ public sealed partial class MainWindow : Window
                 _viewModel.SelectTool(EditorToolMode.Mosaic);
                 e.Handled = true;
                 break;
+            case VirtualKey.X:
+                _viewModel.SelectTool(EditorToolMode.Ocr);
+                e.Handled = true;
+                break;
         }
     }
 

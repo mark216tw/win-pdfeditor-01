@@ -789,7 +789,8 @@ public sealed partial class MainWindow : Window
     {
         if (sender is not Canvas { Tag: PageViewHost host } canvas
             || _viewModel.ActiveDocument is null
-            || _isMosaicGenerating)
+            || _isMosaicGenerating
+            || _interactionState.IsRunningOcr)
         {
             return;
         }
@@ -861,13 +862,14 @@ public sealed partial class MainWindow : Window
         var normX = Math.Clamp(pos.X / canvasWidth, 0.0, 0.96);
         var normY = Math.Clamp(pos.Y / canvasHeight, 0.0, 0.96);
 
-        // 拖曳型工具：畫筆、矩形、橢圓、螢光筆、白色遮罩、馬賽克
+        // 拖曳型工具：畫筆、矩形、橢圓、螢光筆、白色遮罩、馬賽克、區域 OCR
         if (_viewModel.SelectedToolMode is EditorToolMode.Ink
             or EditorToolMode.Rectangle
             or EditorToolMode.Ellipse
             or EditorToolMode.Highlight
             or EditorToolMode.Whiteout
-            or EditorToolMode.Mosaic)
+            or EditorToolMode.Mosaic
+            or EditorToolMode.Ocr)
         {
             _isDrawing = true;
             _drawingHost = host;
@@ -1301,6 +1303,21 @@ public sealed partial class MainWindow : Window
                 var boundsY = Math.Clamp(top / canvasHeight, 0.0, 1.0);
                 var normalizedWidth = Math.Clamp(_activeShapePreview.Width / canvasWidth, 0.01, 1.0);
                 var normalizedHeight = Math.Clamp(_activeShapePreview.Height / canvasHeight, 0.01, 1.0);
+
+                if (mode == EditorToolMode.Ocr)
+                {
+                    var ocrRegion = new NormalizedRect(boundsX, boundsY, normalizedWidth, normalizedHeight);
+                    _activeInkPreview = null;
+                    _activeShapePreview = null;
+                    _activeInkPoints.Clear();
+                    await RenderAnnotationOverlayAsync(host);
+                    if (ReferenceEquals(_viewModel.ActiveDocument, doc))
+                    {
+                        await RunRegionOcrAsync(doc, host, ocrRegion);
+                    }
+
+                    return;
+                }
 
                 if (mode == EditorToolMode.Mosaic)
                 {

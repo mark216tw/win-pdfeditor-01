@@ -1251,15 +1251,65 @@ public sealed partial class MainWindow : Window
             Child = savingContent
         };
 
+        var ocrLanguageOptions = BuildOcrLanguageOptions();
+        var ocrLangCombo = new ComboBox
+        {
+            MinWidth = 260,
+            ItemsSource = ocrLanguageOptions,
+            SelectedIndex = Math.Max(
+                0,
+                ocrLanguageOptions.FindIndex(opt =>
+                    string.Equals(opt.LanguageTag, _viewModel.Settings.OcrLanguageTag, StringComparison.OrdinalIgnoreCase)))
+        };
+        ocrLangCombo.SelectionChanged += (_, _) =>
+        {
+            if (ocrLangCombo.SelectedItem is OcrLanguageOption opt)
+            {
+                _viewModel.Settings.OcrLanguageTag = opt.LanguageTag;
+            }
+        };
+
+        var ocrContent = new StackPanel { Spacing = 8 };
+        ocrContent.Children.Add(new TextBlock
+        {
+            Text = _resourceService.GetString("SettingsOcrHeader"),
+            Style = (Style)Application.Current.Resources["AppSubtitleTextStyle"]
+        });
+        ocrContent.Children.Add(new TextBlock
+        {
+            Text = _resourceService.GetString("SettingsOcrLanguageLabel"),
+            Style = (Style)Application.Current.Resources["AppCaptionTextStyle"]
+        });
+        ocrContent.Children.Add(ocrLangCombo);
+        ocrContent.Children.Add(new TextBlock
+        {
+            Text = _resourceService.GetString("SettingsOcrLanguageDescription"),
+            Style = (Style)Application.Current.Resources["AppCaptionTextStyle"],
+            TextWrapping = TextWrapping.Wrap
+        });
+        var ocrCard = new Border
+        {
+            Style = (Style)Application.Current.Resources["AppCardBorderStyle"],
+            Child = ocrContent
+        };
+
         var rootPanel = new StackPanel { Spacing = 12, MinWidth = 440 };
         rootPanel.Children.Add(assocCard);
         rootPanel.Children.Add(appearanceCard);
         rootPanel.Children.Add(savingCard);
+        rootPanel.Children.Add(ocrCard);
+
+        var scrollViewer = new ScrollViewer
+        {
+            MaxHeight = 520,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = rootPanel
+        };
 
         var dialog = new ContentDialog
         {
             Title = _resourceService.GetString("DialogSettingsTitle"),
-            Content = rootPanel,
+            Content = scrollViewer,
             CloseButtonText = _resourceService.GetString("DialogOk"),
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = RootGrid.XamlRoot

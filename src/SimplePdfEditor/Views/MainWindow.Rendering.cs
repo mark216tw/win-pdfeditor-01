@@ -742,8 +742,8 @@ public sealed partial class MainWindow : Window
         _panStartPoint = point.Position;
         _panStartHorizontalOffset = PageScrollViewer.HorizontalOffset;
         _panStartVerticalOffset = PageScrollViewer.VerticalOffset;
+        PageViewportHost.Cursor = NativeCursorHelper.GetPanningCursor();
         PageViewportHost.CapturePointer(e.Pointer);
-        NativeCursorHelper.SetPanningCursor(true);
         e.Handled = true;
     }
 
@@ -757,14 +757,10 @@ public sealed partial class MainWindow : Window
         var point = e.GetCurrentPoint(PageScrollViewer);
         if (!point.Properties.IsLeftButtonPressed)
         {
-            _isPanning = false;
-            _interactionState.Exit(InteractionMode.Panning);
-            NativeCursorHelper.Reset();
-            PageViewportHost.ReleasePointerCapture(e.Pointer);
+            EndPanning(e.Pointer);
             return;
         }
 
-        NativeCursorHelper.SetPanningCursor(true);
         var dx = point.Position.X - _panStartPoint.X;
         var dy = point.Position.Y - _panStartPoint.Y;
         var targetH = Math.Clamp(_panStartHorizontalOffset - dx, 0.0, PageScrollViewer.ScrollableWidth);
@@ -781,18 +777,24 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        _isPanning = false;
-        _interactionState.Exit(InteractionMode.Panning);
-        NativeCursorHelper.Reset();
-        PageViewportHost.ReleasePointerCapture(e.Pointer);
+        EndPanning(e.Pointer);
         e.Handled = true;
     }
 
     private void PageViewportHost_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
     {
+        EndPanning();
+    }
+
+    private void EndPanning(Microsoft.UI.Xaml.Input.Pointer? pointer = null)
+    {
         _isPanning = false;
         _interactionState.Exit(InteractionMode.Panning);
-        NativeCursorHelper.Reset();
+        PageViewportHost.Cursor = null;
+        if (pointer is not null)
+        {
+            PageViewportHost.ReleasePointerCapture(pointer);
+        }
     }
 
     private void PageViewportHost_PointerWheelChanged(object sender, PointerRoutedEventArgs e)

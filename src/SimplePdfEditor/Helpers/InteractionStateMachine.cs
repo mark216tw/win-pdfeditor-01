@@ -7,7 +7,8 @@ public enum InteractionMode
     Drawing,
     EditingAnnotation,
     SelectingText,
-    GeneratingMosaic
+    GeneratingMosaic,
+    RunningOcr
 }
 
 public sealed class InteractionStateMachine
@@ -25,6 +26,8 @@ public sealed class InteractionStateMachine
     public bool IsSelectingText => Current == InteractionMode.SelectingText;
 
     public bool IsGeneratingMosaic => Current == InteractionMode.GeneratingMosaic;
+
+    public bool IsRunningOcr => Current == InteractionMode.RunningOcr;
 
     public bool TryEnter(InteractionMode nextMode)
     {

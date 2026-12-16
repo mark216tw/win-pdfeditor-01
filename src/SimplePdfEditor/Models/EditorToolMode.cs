@@ -9,5 +9,6 @@ public enum EditorToolMode
     Ink,
     Rectangle,
     Ellipse,
-    Mosaic
+    Mosaic,
+    Ocr
 }

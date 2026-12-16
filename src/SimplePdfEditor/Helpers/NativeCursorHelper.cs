@@ -1,214 +1,100 @@
 using System.Runtime.InteropServices;
+using Microsoft.UI.Input;
+using WinRT;
 
 namespace Com.Mark.SimplePdfEditor.Helpers;
 
 public static class NativeCursorHelper
 {
-    private const int ArrowCursorId = 32512;
-    private const int SizeAllCursorId = 32644;
-    private const uint WmSetCursor = 0x0020;
-    private const uint WmMouseMove = 0x0200;
-    private const int HtClient = 1;
+    private static readonly Guid InputCursorStaticsInteropIid = new("ac6f5065-90c4-46ce-beb7-05e138e54117");
     private static readonly object Sync = new();
-    private static readonly SubclassProc WindowSubclassProc = OnWindowSubclassProc;
-    private static readonly EnumWindowsProc EnumChildProc = OnEnumChildWindow;
-    private static readonly IntPtr SubclassId = (IntPtr)1;
-    private static readonly HashSet<IntPtr> SubclassedWindows = [];
-    private static IntPtr _panCursor;
-    private static IntPtr _arrowCursor;
-    private static IntPtr _rootHwnd;
+    private static IntPtr _panCursorHandle;
+    private static InputCursor? _panCursor;
     private static bool _loadAttempted;
-    private static bool _isPanning;
 
-    public static void Attach(IntPtr hwnd)
-    {
-        if (hwnd == IntPtr.Zero)
-        {
-            return;
-        }
+    public static bool HasCustomPanningCursor => _panCursorHandle != IntPtr.Zero;
 
-        if (_rootHwnd != hwnd)
-        {
-            Detach();
-            _rootHwnd = hwnd;
-        }
-
-        SubclassWindow(hwnd);
-        EnumChildWindows(hwnd, EnumChildProc, IntPtr.Zero);
-    }
-
-    public static void Detach()
-    {
-        if (_rootHwnd == IntPtr.Zero)
-        {
-            return;
-        }
-
-        foreach (var hwnd in SubclassedWindows)
-        {
-            RemoveWindowSubclass(hwnd, WindowSubclassProc, SubclassId);
-        }
-
-        SubclassedWindows.Clear();
-        _rootHwnd = IntPtr.Zero;
-        _isPanning = false;
-    }
-
-    public static void SetPanningCursor(bool panning)
-    {
-        if (!panning)
-        {
-            Reset();
-            return;
-        }
-
-        _isPanning = true;
-        if (_rootHwnd != IntPtr.Zero)
-        {
-            SubclassWindow(_rootHwnd);
-            EnumChildWindows(_rootHwnd, EnumChildProc, IntPtr.Zero);
-        }
-
-        ApplyPanCursor();
-    }
-
-    public static void Reset()
-    {
-        _isPanning = false;
-        var arrow = GetArrowCursor();
-        if (arrow != IntPtr.Zero)
-        {
-            SetCursor(arrow);
-        }
-    }
-
-    private static bool OnEnumChildWindow(IntPtr hwnd, IntPtr lParam)
-    {
-        SubclassWindow(hwnd);
-        return true;
-    }
-
-    private static void SubclassWindow(IntPtr hwnd)
-    {
-        if (hwnd == IntPtr.Zero || !SubclassedWindows.Add(hwnd))
-        {
-            return;
-        }
-
-        if (!SetWindowSubclass(hwnd, WindowSubclassProc, SubclassId, IntPtr.Zero))
-        {
-            SubclassedWindows.Remove(hwnd);
-        }
-    }
-
-    private static IntPtr OnWindowSubclassProc(
-        IntPtr hWnd,
-        uint uMsg,
-        IntPtr wParam,
-        IntPtr lParam,
-        IntPtr uIdSubclass,
-        IntPtr dwRefData)
-    {
-        if (_isPanning && uMsg == WmSetCursor && (lParam.ToInt64() & 0xFFFF) == HtClient)
-        {
-            ApplyPanCursor();
-            return (IntPtr)1;
-        }
-
-        var result = DefSubclassProc(hWnd, uMsg, wParam, lParam);
-        if (_isPanning && uMsg == WmMouseMove)
-        {
-            ApplyPanCursor();
-        }
-
-        return result;
-    }
-
-    private static void ApplyPanCursor()
-    {
-        var cursor = GetPanCursor();
-        if (cursor == IntPtr.Zero)
-        {
-            cursor = LoadCursor(IntPtr.Zero, (IntPtr)SizeAllCursorId);
-        }
-
-        if (cursor != IntPtr.Zero)
-        {
-            SetCursor(cursor);
-        }
-    }
-
-    private static IntPtr GetArrowCursor()
+    public static InputCursor GetPanningCursor()
     {
         lock (Sync)
         {
-            if (_arrowCursor == IntPtr.Zero)
+            if (!_loadAttempted)
             {
-                _arrowCursor = LoadCursor(IntPtr.Zero, (IntPtr)ArrowCursorId);
+                _loadAttempted = true;
+                var cursorPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Cursors", "PanGrabbing.cur");
+                _panCursor = TryCreateFromCursorFile(cursorPath, out _panCursorHandle);
             }
 
-            return _arrowCursor;
+            return _panCursor ??= InputSystemCursor.Create(InputSystemCursorShape.SizeAll);
         }
     }
 
-    private static IntPtr GetPanCursor()
+    private static InputCursor? TryCreateFromCursorFile(string cursorPath, out IntPtr hCursor)
     {
-        lock (Sync)
+        hCursor = IntPtr.Zero;
+        if (!File.Exists(cursorPath))
         {
-            if (_loadAttempted)
-            {
-                return _panCursor;
-            }
+            return null;
+        }
 
-            _loadAttempted = true;
-            var cursorPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Cursors", "PanGrabbing.cur");
-            if (File.Exists(cursorPath))
-            {
-                _panCursor = LoadCursorFromFile(cursorPath);
-            }
+        hCursor = LoadCursorFromFile(cursorPath);
+        if (hCursor == IntPtr.Zero)
+        {
+            return null;
+        }
 
-            return _panCursor;
+        try
+        {
+            var cursor = TryCreateFromHCursor(hCursor);
+            if (cursor is not null)
+            {
+                return cursor;
+            }
+        }
+        catch
+        {
+            // 若 WinRT 互通失敗則退回系統平移游標
+        }
+
+        DestroyCursor(hCursor);
+        hCursor = IntPtr.Zero;
+        return null;
+    }
+
+    private static InputCursor? TryCreateFromHCursor(IntPtr hCursor)
+    {
+        using var factory = ActivationFactory.Get("Microsoft.UI.Input.InputCursor", InputCursorStaticsInteropIid);
+        if (factory.ThisPtr == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        var vtable = Marshal.ReadIntPtr(factory.ThisPtr);
+        var createFromHCursorPtr = Marshal.ReadIntPtr(vtable, 6 * IntPtr.Size);
+        var createFromHCursor = Marshal.GetDelegateForFunctionPointer<CreateFromHCursorDelegate>(createFromHCursorPtr);
+        var hr = createFromHCursor(factory.ThisPtr, hCursor, out var cursorAbi);
+        if (hr < 0 || cursorAbi == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        try
+        {
+            return MarshalInspectable<InputCursor>.FromAbi(cursorAbi);
+        }
+        finally
+        {
+            Marshal.Release(cursorAbi);
         }
     }
 
-    private delegate IntPtr SubclassProc(
-        IntPtr hWnd,
-        uint uMsg,
-        IntPtr wParam,
-        IntPtr lParam,
-        IntPtr uIdSubclass,
-        IntPtr dwRefData);
-
-    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
-
-    [DllImport("comctl32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetWindowSubclass(
-        IntPtr hWnd,
-        SubclassProc pfnSubclass,
-        IntPtr uIdSubclass,
-        IntPtr dwRefData);
-
-    [DllImport("comctl32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool RemoveWindowSubclass(
-        IntPtr hWnd,
-        SubclassProc pfnSubclass,
-        IntPtr uIdSubclass);
-
-    [DllImport("comctl32.dll")]
-    private static extern IntPtr DefSubclassProc(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int CreateFromHCursorDelegate(IntPtr thisPtr, IntPtr hCursor, out IntPtr result);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr LoadCursorFromFile(string lpFileName);
 
-    [DllImport("user32.dll")]
-    private static extern IntPtr LoadCursor(IntPtr hInstance, IntPtr lpCursorName);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr SetCursor(IntPtr hCursor);
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyCursor(IntPtr hCursor);
 }

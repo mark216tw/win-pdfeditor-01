@@ -1,6 +1,6 @@
 # 系統設計文件（DESIGN）
 
-本文件說明「簡單PDF編輯器（SimplePdfEditor）」的產品設計、互動流程、資料模型、關鍵演算法與設計取捨。版本對應：v1.14.1。
+本文件說明「簡單PDF編輯器（SimplePdfEditor）」的產品設計、互動流程、資料模型、關鍵演算法與設計取捨。版本對應：v1.15.0。
 
 ## 1. 設計目標與原則
 
@@ -83,7 +83,8 @@ flowchart LR
 | --- | --- | --- |
 | 第一層工具列 | 檔案 | 開啟、儲存 |
 | 第一層工具列 | 歷史 | 復原、重做 |
-| 第一層工具列 | 瀏覽與標註 | 瀏覽、文字、螢光筆、畫筆、圖片、矩形、橢圓、馬賽克、白色遮罩 |
+| 第一層工具列 | 瀏覽與標註 | 瀏覽、文字、螢光筆、畫筆、圖片、矩形、橢圓、馬賽克、白色遮罩、區域 OCR |
+| 工具選單 | OCR | 區域 OCR 辨識（`X`）、辨識目前頁面文字、辨識整份文件文字 |
 | 第一層工具列 | 標註屬性 | 顏色、字級／粗體、線寬、馬賽克強度、編輯文字／更換圖片／編輯浮水印 |
 | 第一層工具列 | 頁面旋轉 | 向左旋轉、向右旋轉 |
 | 第二層 `...` | 頁面管理 | 插入空白頁、刪除頁面、頁面上移、頁面下移 |
@@ -114,7 +115,7 @@ flowchart LR
 
 ### 4.1 工具模式（`EditorToolMode`）
 
-`Browse`、`Text`、`Highlight`、`Whiteout`、`Ink`、`Rectangle`、`Ellipse`、`Mosaic`。
+`Browse`、`Text`、`Highlight`、`Whiteout`、`Ink`、`Rectangle`、`Ellipse`、`Mosaic`、`Ocr`。
 
 - 圖片採命令式操作，不佔用工具模式；點擊後直接開啟選檔對話框，插入完成後切回 `Browse`。
 - `MainViewModel.SelectedToolMode` 變更時，若不是 `Browse` 會清除目前標註選取；離開工具或視窗失焦時重設拖曳游標。
@@ -241,6 +242,13 @@ stateDiagram-v2
 4. `DocumentTabViewModel.ZoomFactor` 變更 → `UpdatePageHostSizesForZoomAsync` 更新所有頁面顯示尺寸、重設渲染狀態；待處理的捲動目標與縮放錨點由 `ViewportZoomAnchorCalculator` 換算，並在 `ChangeView` 後直接排程渲染，避免快速縮放時的競態空白。
 5. 依目標頁面的新顯示尺寸與正規化位置反推目標水平／垂直捲動偏移，於版面更新後 `ChangeView`（無動畫），使游標所指內容維持在原本的視窗位置。
 
+### 5.7a OCR 流程
+
+- **區域 OCR**：選擇 `Ocr` 工具（工具列按鈕或 `X`）後，在頁面拖曳顯示半透明虛線預覽框；放開時以 `InteractionStateMachine.TryEnter(RunningOcr)` 進入忙碌狀態，取消預覽並呼叫 `IPdfOcrService.RecognizeRegionAsync`。完成後開啟結果視窗；空白頁顯示 `InfoOcrBlankPage`，取消或失敗顯示對應訊息。
+- **目前頁面／整份文件 OCR**：由「工具」選單觸發，分別呼叫 `RecognizePageAsync` 或 `RecognizeDocumentAsync`。整份文件辨識顯示含 `ProgressBar` 與「正在辨識第 X / N 頁...」文字的 `ContentDialog`，取消按鈕觸發 `CancellationTokenSource.Cancel()`，結束後隱藏對話框並彙整結果（無文字頁仍保留頁標）。
+- **結果視窗**：`ContentDialog` 包含語言 `ComboBox`（系統預設 + 已安裝 OCR 語言）、重新辨識按鈕（可切換語言重跑並保存選擇）、可編輯多行 `TextBox`、進度 `ProgressRing` 與錯誤提示文字；主要按鈕複製全部、次要按鈕匯出 UTF-8 `.txt`、關閉按鈕結束。關閉時取消進行中的重新辨識。
+- **影像處理**：渲染寬度依 `OcrEngine.MaxImageDimension` 限制；框選依頁面旋轉角度換算來源座標並在裁切後轉正；文字經 `OcrTextFormattingHelper` 正規化 CJK 相鄰空白。
+
 ### 5.8 對話框一覽
 
 | 對話框 | 觸發 | 內容 |
@@ -250,7 +258,9 @@ stateDiagram-v2
 | 密碼輸入 | 開啟受密碼保護 PDF | `PasswordBox` + 解鎖開啟／取消；密碼錯誤時重新提示 |
 | 刪除頁面確認 | 頁面 → 刪除頁面 | 確認訊息 + 刪除／取消 |
 | 未儲存變更 | 關閉分頁或視窗 | 儲存／捨棄／取消 |
-| 偏好設定 | 說明 → 偏好設定 | 檔案關聯狀態與按鈕、顯示模式下拉、主題色彩下拉、標註保存開關 |
+| 偏好設定 | 說明 → 偏好設定 | 檔案關聯狀態與按鈕、顯示模式下拉、主題色彩下拉、標註保存開關、OCR 辨識語言下拉（可捲動） |
+| OCR 進度 | 工具 → 辨識整份文件文字（OCR） | 進度文字與 `ProgressBar`、取消按鈕 |
+| OCR 結果 | 區域／頁面／整份文件 OCR 完成 | 語言下拉、重新辨識、可編輯結果文字、複製全部／匯出 .txt／關閉 |
 | 關於 | 說明 → 關於 | 版本與檔案版本（由組件屬性讀取） |
 
 ## 6. 資料模型設計
@@ -306,6 +316,7 @@ stateDiagram-v2
 | `ThemeMode` | `System` | `System` / `Light` / `Dark`。 |
 | `ColorTheme` | `ClassicBlue` | 主題色彩鍵。 |
 | `IsSidebarOpen` | true | 側邊欄是否展開。 |
+| `OcrLanguageTag` | 空字串 | OCR 辨識語言標籤（例如 `zh-Hant`、`en-US`）；空字串代表跟隨 Windows 系統語言。 |
 | `RecentFiles` | 空清單 | 最近開啟檔案路徑，上限由 `AppOptions.MaxRecentFiles` 控制。 |
 
 ### 6.5 `AppOptions`
@@ -477,7 +488,7 @@ stateDiagram-v2
 | 版面計算 | 字級縮放比例與 8／72 邊界、長文字換行後字級縮小、粗體高度、圖片等比例置中與無效尺寸退回。 |
 | 文件工作流程 | 旋轉累加與正規化、插入空白頁、刪除頁面、頁面排序、Undo/Redo、標註新增／更新／刪除後歷史狀態。 |
 | PDF 輸出 | 儲存、合併、匯出單頁可重新開啟且頁數正確；Phase 2 標註（畫筆、矩形、橢圓、圖片、浮水印、頁碼）寫入有效 PDF；馬賽克標註寫入有效 PDF。 |
-| 設定 | 儲存與載入保留視窗狀態、主題與側邊欄設定。 |
+| 設定 | 儲存與載入保留視窗狀態、主題、側邊欄與 OCR 語言設定。 |
 | 主題／樣式 | 20 色唯一且格式有效、各工具與標註種類的樣式列旗標矩陣、選取標註覆寫目前工具模式、符合寬度縮放比例限制。 |
 | 馬賽克與座標 | 0／90／180／270 度視覺↔來源座標往返、90 度軸交換、均勻影像不變、方格平均色與邊界方格、像素旋轉維度與內容、馬賽克標註深層複製保留位元組。 |
 | 色碼 | 8 碼 ARGB、6 碼 RGB、無效輸入退回預設。 |
@@ -501,6 +512,7 @@ stateDiagram-v2
 | 單一實例 | 以 Named Mutex／Named Pipe 實作，第二次啟動會將檔案轉交既有視窗並帶到前景。 |
 | 列印 | 採 WinUI 3 `PrintManager`／`PrintDocument` 顯示系統列印預覽，支援頁面範圍、份數與印表機選擇，不依賴外部 PDF 檢視器。 |
 | 密碼保護 PDF | 密碼僅暫存於記憶體，關閉分頁即清除；不寫入設定檔或日誌。 |
+| OCR 文字辨識 | 以 `IOcrEngine` 抽象採 Windows 11 內建離線 OCR，零外部依賴且支援 x64／ARM64；代價是辨識語言受限於 Windows 已安裝語言包。OCR 結果為純文字輸出（複製／`.txt`），不回寫或重排 PDF 原始內容，維持非破壞性編輯原則。 |
 
 ## 15. 未來擴充方向
 
@@ -509,6 +521,7 @@ stateDiagram-v2
 - 更豐富的文字選取（拖曳連續選取）與無障礙（Automation／鍵盤巡覽）強化。
 - 更多語系資源與自訂主題色彩。
 - 更多浮水印樣式（圖片浮水印、自訂字型）。
+- OCR 結果回寫為可搜尋文字層、更多 OCR 引擎選項與語言自動偵測。
 
 ## 16. 相關文件
 

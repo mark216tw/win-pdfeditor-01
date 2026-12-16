@@ -70,6 +70,19 @@ public sealed class WinUiDialogService : IDialogService
         return file?.Path;
     }
 
+    public async Task<string?> PickSaveTextFileAsync(string suggestedFileName)
+    {
+        var picker = new FileSavePicker
+        {
+            SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+            SuggestedFileName = Path.GetFileNameWithoutExtension(suggestedFileName)
+        };
+        picker.FileTypeChoices.Add(_resourceService.GetString("FileTypeText"), [".txt"]);
+        InitializeWithWindow.Initialize(picker, _windowHandle);
+        var file = await picker.PickSaveFileAsync();
+        return file?.Path;
+    }
+
     public async Task<string?> PromptPdfPasswordAsync(string filePath, bool isIncorrectPassword)
     {
         var xamlRoot = _xamlRootProvider?.Invoke();

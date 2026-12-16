@@ -3,7 +3,8 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vm="using:Com.Mark.SimplePdfEditor.ViewModels"
-    xmlns:models="using:Com.Mark.SimplePdfEditor.Models">
+    xmlns:models="using:Com.Mark.SimplePdfEditor.Models"
+    xmlns:views="using:Com.Mark.SimplePdfEditor.Views">
 
     <Grid
         x:Name="RootGrid"
@@ -139,6 +140,10 @@
                 <MenuFlyoutItem x:Name="MenuToolsEllipseItem" x:Uid="MenuToolsEllipse" Click="SelectEllipseTool_Click" IsEnabled="False" />
                 <MenuFlyoutItem x:Name="MenuToolsMosaicItem" x:Uid="MenuToolsMosaic" Click="SelectMosaicTool_Click" IsEnabled="False" />
                 <MenuFlyoutItem x:Name="MenuImageItem" x:Uid="MenuToolsImage" Click="InsertImageAnnotation_Click" IsEnabled="False" />
+                <MenuFlyoutSeparator />
+                <MenuFlyoutItem x:Name="MenuToolsOcrRegionItem" x:Uid="MenuToolsOcrRegion" Click="SelectOcrTool_Click" IsEnabled="False" />
+                <MenuFlyoutItem x:Name="MenuToolsOcrPageItem" x:Uid="MenuToolsOcrPage" Click="OcrCurrentPage_Click" IsEnabled="False" />
+                <MenuFlyoutItem x:Name="MenuToolsOcrDocumentItem" x:Uid="MenuToolsOcrDocument" Click="OcrFullDocument_Click" IsEnabled="False" />
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem x:Name="MenuWatermarkItem" x:Uid="MenuToolsWatermark" Click="AddWatermark_Click" IsEnabled="False" />
                 <MenuFlyoutItem x:Name="MenuPageNumbersItem" x:Uid="MenuToolsPageNumbers" Click="AddPageNumbers_Click" IsEnabled="False" />
@@ -356,6 +361,18 @@
                         ToolTipService.ToolTip="白色遮罩（W，按住拖曳繪製）">
                         <AppBarToggleButton.Icon>
                             <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE75C;" />
+                        </AppBarToggleButton.Icon>
+                    </AppBarToggleButton>
+                    <AppBarToggleButton
+                        x:Name="ToolbarOcrToggle"
+                        IsEnabled="False"
+                        x:Uid="ToolbarOcr"
+                        AutomationProperties.Name="區域 OCR 辨識工具"
+                        Click="SelectOcrTool_Click"
+                        Style="{StaticResource ToolbarAppBarToggleButtonStyle}"
+                        ToolTipService.ToolTip="區域 OCR 辨識（X，拖曳框選圖片區域）">
+                        <AppBarToggleButton.Icon>
+                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE8C1;" />
                         </AppBarToggleButton.Icon>
                     </AppBarToggleButton>
                     <AppBarButton
@@ -778,7 +795,7 @@
                     Padding="0"
                     SizeChanged="PageScrollViewer_SizeChanged"
                     ViewChanged="PageScrollViewer_ViewChanged">
-                    <Grid
+                    <views:CursorGrid
                         x:Name="PageViewportHost"
                         Background="Transparent"
                         HorizontalAlignment="Stretch"
@@ -798,7 +815,7 @@
                             Spacing="4"
                             Margin="0"
                             Padding="0" />
-                    </Grid>
+                    </views:CursorGrid>
                 </ScrollViewer>
 
                 <!-- 頁面瀏覽模式：全部頁面縮圖 -->

@@ -288,4 +288,36 @@
   <data name="InfoNoSelectedText" xml:space="preserve"><value>選取範圍內沒有可複製的文字。</value></data>
   <data name="MenuEditCopyAnnotation.Text" xml:space="preserve"><value>複製標註</value></data>
   <data name="MenuEditPasteAnnotation.Text" xml:space="preserve"><value>貼上標註</value></data>
+
+  <!-- OCR 文字辨識 -->
+  <data name="MenuToolsOcrRegion.Text" xml:space="preserve"><value>區域 OCR 辨識（X）</value></data>
+  <data name="MenuToolsOcrPage.Text" xml:space="preserve"><value>辨識目前頁面文字（OCR）</value></data>
+  <data name="MenuToolsOcrDocument.Text" xml:space="preserve"><value>辨識整份文件文字（OCR）...</value></data>
+  <data name="ToolbarOcr.Label" xml:space="preserve"><value>區域 OCR</value></data>
+  <data name="ToolbarOcr.ToolTipService.ToolTip" xml:space="preserve"><value>區域 OCR 辨識（X，拖曳框選圖片區域）</value></data>
+  <data name="FileTypeText" xml:space="preserve"><value>純文字檔案</value></data>
+  <data name="SettingsOcrHeader" xml:space="preserve"><value>OCR 文字辨識</value></data>
+  <data name="SettingsOcrLanguageLabel" xml:space="preserve"><value>辨識語言</value></data>
+  <data name="SettingsOcrLanguageDescription" xml:space="preserve"><value>使用 Windows 內建離線 OCR 引擎。若清單中缺少所需語言，請前往「Windows 設定 → 時間與語言 → 語言與地區」安裝對應語言包。</value></data>
+  <data name="OcrLanguageSystemDefault" xml:space="preserve"><value>自動（跟隨 Windows 系統語言）</value></data>
+  <data name="OcrResultRegionTitle" xml:space="preserve"><value>區域 OCR 辨識結果</value></data>
+  <data name="OcrResultPageTitle" xml:space="preserve"><value>第 {0} 頁 OCR 辨識結果</value></data>
+  <data name="OcrResultDocumentTitle" xml:space="preserve"><value>整份文件 OCR 辨識結果（共 {0} 頁）</value></data>
+  <data name="OcrLanguageLabel" xml:space="preserve"><value>辨識語言：</value></data>
+  <data name="OcrRerunButton" xml:space="preserve"><value>重新辨識</value></data>
+  <data name="OcrCopyAllButton" xml:space="preserve"><value>複製全部</value></data>
+  <data name="OcrExportTxtButton" xml:space="preserve"><value>匯出為 .txt...</value></data>
+  <data name="OcrCloseButton" xml:space="preserve"><value>關閉</value></data>
+  <data name="OcrEmptyPlaceholder" xml:space="preserve"><value>未辨識到任何文字。可嘗試切換辨識語言或重新框選較清晰的區域。</value></data>
+  <data name="OcrPageHeaderFormat" xml:space="preserve"><value>===== 第 {0} 頁 =====</value></data>
+  <data name="OcrProgressTitle" xml:space="preserve"><value>正在執行文件 OCR 辨識</value></data>
+  <data name="OcrProgressFormat" xml:space="preserve"><value>正在辨識第 {0} / {1} 頁...</value></data>
+  <data name="StatusOcrRunning" xml:space="preserve"><value>正在執行 OCR 文字辨識...</value></data>
+  <data name="StatusOcrCopied" xml:space="preserve"><value>已複製 OCR 辨識文字</value></data>
+  <data name="StatusOcrExported" xml:space="preserve"><value>已匯出 OCR 文字檔</value></data>
+  <data name="StatusOcrCancelled" xml:space="preserve"><value>已取消 OCR 辨識</value></data>
+  <data name="InfoOcrBlankPage" xml:space="preserve"><value>空白頁沒有可辨識的圖片內容。</value></data>
+  <data name="InfoOcrNoText" xml:space="preserve"><value>未辨識到任何文字。</value></data>
+  <data name="ErrorOcrFailed" xml:space="preserve"><value>OCR 辨識失敗：{0}</value></data>
+  <data name="ErrorOcrExportFailed" xml:space="preserve"><value>匯出 OCR 文字檔失敗：{0}</value></data>
 </root>

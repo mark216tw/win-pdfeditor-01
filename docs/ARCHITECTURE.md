@@ -1,12 +1,12 @@
 # 系統架構與技術文件（ARCHITECTURE）
 
-本文件說明「簡單PDF編輯器（SimplePdfEditor）」的技術架構、分層職責、核心服務、資料流、執行緒模型、建置設定與測試策略。版本對應：v1.14.1。
+本文件說明「簡單PDF編輯器（SimplePdfEditor）」的技術架構、分層職責、核心服務、資料流、執行緒模型、建置設定與測試策略。版本對應：v1.15.0。
 
 ## 1. 系統定位與設計原則
 
 - **平台**：Windows 11（Build 22000 以上）、x64 與 ARM64，WinUI 3 未封裝桌面模式。
 - **離線優先**：所有 PDF 解析、渲染、編輯與匯出皆於本機完成，無網路功能與遙測。
-- **服務抽象**：渲染（`IPdfRenderService`）、編輯（`IPdfEditService`）、馬賽克（`IPageMosaicService`）、文字擷取搜尋（`IPdfTextService`）、可編輯標註（`IAnnotationStore`）、頁面匯出／列印（`IPageExportService`）、密碼暫存（`IPdfPasswordStore`）、對話框（`IDialogService`）、設定（`ISettingsService`）、檔案關聯（`IFileAssociationService`）與資源（`IResourceService`）皆以介面隔離，便於測試與未來替換實作。
+- **服務抽象**：渲染（`IPdfRenderService`）、編輯（`IPdfEditService`）、馬賽克（`IPageMosaicService`）、文字擷取搜尋（`IPdfTextService`）、離線 OCR（`IOcrEngine`／`IPdfOcrService`）、可編輯標註（`IAnnotationStore`）、頁面匯出／列印（`IPageExportService`）、密碼暫存（`IPdfPasswordStore`）、對話框（`IDialogService`）、設定（`ISettingsService`）、檔案關聯（`IFileAssociationService`）與資源（`IResourceService`）皆以介面隔離，便於測試與未來替換實作。
 - **原生渲染優先、內建降級**：優先使用原生 PDFium（`PdfiumPdfRenderService`／`PdfiumTextService`，套件 `bblanchon.PDFium.Win32`）取得 BGRA 像素與原生文字層；若無法載入原生 DLL 或開檔失敗，自動降級為 Windows 11 內建 `Windows.Data.Pdf`（`WinRtPdfRenderService`）與 PdfPig（`PdfTextService`）。PDF 結構操作與寫入使用 MIT 授權的 PDFsharp 6.2.4。
 - **非破壞性編輯模型**：開啟文件時僅建立頁面模型與標註模型；儲存時可選擇保留可編輯標註（標註以 gzip JSON 內嵌於 PDF Catalog，並相容舊版 `.annotations.json` 旁檔）或扁平化將標註繪製寫入 PDF 頁面內容。
 - **集中式套件管理**：套件版本統一宣告於 `Directory.Packages.props`，共用編譯設定集中於 `Directory.Build.props`。
@@ -24,6 +24,7 @@
 | PDF 渲染（降級） | Windows.Data.Pdf（WinRT） | 系統內建 | PDFium 不可用時降級頁面點陣渲染 |
 | PDF 結構編輯 | PDFsharp | 6.2.4 | 頁面匯入、合併、旋轉、標註繪製、存檔 |
 | PDF 文字擷取（主要／降級） | PDFium（`PdfiumTextService`）／PdfPig | 161.0.8206／0.1.16 | 文件搜尋、字元邊界與頁面文字複製 |
+| OCR 文字辨識 | Windows 11 內建 `Windows.Media.Ocr` | 系統內建 | 離線區域／頁面／整份文件文字辨識（x64／ARM64） |
 | 原生列印 | WinUI 3 `PrintManager`／`PrintDocument` | Windows App SDK | 系統列印預覽與設定對話框 |
 | 單一實例 | Named Mutex／Named Pipe | Windows 內建 | 第二次啟動路徑轉交與前景喚醒 |
 | 密碼學傳遞依賴 | System.Security.Cryptography.Pkcs | 10.0.16 | 集中釘選版本，避免已知安全警告 |
@@ -39,6 +40,9 @@ flowchart LR
     VM --> Text[IPdfTextService<br/>PdfiumTextService]
     VM --> Edit[IPdfEditService<br/>PdfSharpEditService]
     UI --> Blur[IPageMosaicService<br/>PageMosaicService]
+    UI --> Ocr[IPdfOcrService<br/>PdfOcrService]
+    Ocr --> OcrEngine[IOcrEngine<br/>WindowsOcrEngine]
+    Ocr --> Render
     VM --> Store[IAnnotationStore<br/>AnnotationStore]
     VM --> Settings[ISettingsService<br/>SettingsService]
     VM --> Assoc[IFileAssociationService<br/>WindowsFileAssociationService]
@@ -130,7 +134,8 @@ src/SimplePdfEditor/
   appsettings.json                # AppOptions 預設值
   Models/
     AnnotationKind.cs             # Text/Highlight/Whiteout/Ink/Rectangle/Ellipse/Mosaic/Image/Watermark
-    EditorToolMode.cs             # Browse/Text/Highlight/Whiteout/Ink/Rectangle/Ellipse/Mosaic
+    EditorToolMode.cs             # Browse/Text/Highlight/Whiteout/Ink/Rectangle/Ellipse/Mosaic/Ocr
+    OcrLanguageOption.cs / OcrTextLine.cs / OcrRecognitionResult.cs / OcrProgressInfo.cs # OCR 語言、行級結果、批次進度
     PageAnnotation.cs             # 標註模型（正規化座標、樣式、浮水印與馬賽克屬性）
     PdfPageModel.cs               # 頁面模型（來源、旋轉、尺寸、標註）
     DocumentSnapshot.cs           # Undo/Redo 快照（不可變頁級共用）
@@ -150,12 +155,14 @@ src/SimplePdfEditor/
     MainWindow.Annotations.cs     # 標註互動、選取、複製貼上、浮水印與馬賽克
     MainWindow.Search.cs          # 搜尋、框選複製、快捷鍵、馬賽克強度
     MainWindow.FileOperations.cs  # 開檔、儲存、列印、密碼提示、檔案關聯
-    MainWindow.PageAndSettings.cs # 頁面管理、設定、浮水印對話框、主題
+    MainWindow.PageAndSettings.cs # 頁面管理、設定（含 OCR 語言）、浮水印對話框、主題
+    MainWindow.Ocr.cs             # 區域／頁面／整份文件 OCR、進度對話框與結果視窗
   Services/
     IPdfRenderService.cs / PdfiumPdfRenderService.cs / PdfiumLibrary.cs / PdfiumNative.cs / WinRtPdfRenderService.cs
     IPdfTextService.cs / PdfiumTextService.cs / PdfTextService.cs
     IPdfEditService.cs / PdfSharpEditService.cs
     IPageMosaicService.cs / PageMosaicService.cs
+    IOcrEngine.cs / WindowsOcrEngine.cs / IPdfOcrService.cs / PdfOcrService.cs
     IAnnotationStore.cs / AnnotationStore.cs
     IPageExportService.cs / PageExportService.cs
     IPdfPasswordStore.cs / PdfPasswordStore.cs
@@ -173,6 +180,7 @@ src/SimplePdfEditor/
     MosaicRegionHelper.cs / MosaicHelper.cs
     RenderScaleHelper.cs / PageBrowserZoomHelper.cs / ViewportZoomAnchorCalculator.cs
     PdfTextSearchHelper.cs / InteractionStateMachine.cs / WinUiPrintHelper.cs
+    OcrImageHelper.cs / OcrTextFormattingHelper.cs
     BitmapHelper.cs
     ThemeManager.cs
     WindowStateHelper.cs
@@ -190,6 +198,7 @@ tests/SimplePdfEditor.Tests/
   AnnotationLayoutHelperTests.cs
   DocumentWorkflowTests.cs
   EditorEnhancementTests.cs
+  PdfOcrTests.cs
 ```
 
 ## 5. 啟動流程與相依性注入
@@ -239,6 +248,8 @@ sequenceDiagram
 | `WinRtPdfRenderService` | `WinRtPdfRenderService` | Singleton（降級用） |
 | `IPdfRenderService` | `PdfiumPdfRenderService` | Singleton |
 | `IPageMosaicService` | `PageMosaicService` | Singleton |
+| `IOcrEngine` | `WindowsOcrEngine` | Singleton |
+| `IPdfOcrService` | `PdfOcrService` | Singleton |
 | `IPdfEditService` | `PdfSharpEditService` | Singleton |
 | `PdfTextService` | `PdfTextService` | Singleton（PdfPig 降級用） |
 | `IPdfTextService` | `PdfiumTextService` | Singleton |
@@ -363,6 +374,14 @@ public interface IPageMosaicService
 8. 以 WinRT `BitmapEncoder` 編碼為 PNG 回傳；UI 端存入 `PageAnnotation.ImageBytes` 並可於預覽與 PDF 匯出重複使用。
 9. 失敗時記錄日誌；UI 層顯示 `ErrorMosaicFailed` 或 `ErrorMosaicInvalidRegion`。
 
+### 6.3a `IOcrEngine` / `WindowsOcrEngine` 與 `IPdfOcrService` / `PdfOcrService`
+
+- `IOcrEngine`：抽象 OCR 引擎（`MaxImageDimension`、`GetAvailableLanguages`、`RecognizeBgraAsync`），便於未來替換其他離線或原生 OCR 引擎。
+- `WindowsOcrEngine`：使用 Windows 11 內建 `Windows.Media.Ocr.OcrEngine`，列舉系統已安裝辨識語言；未指定語言或無對應引擎時使用系統預設引擎，將 BGRA 像素建立 `SoftwareBitmap` 後呼叫 `RecognizeAsync`，結果正規化為 `OcrRecognitionResult`（行級 `OcrTextLine` 與文字）。
+- `PdfOcrService`：`RecognizeRegionAsync` 以 `MosaicRegionHelper.ToSourceRect` 將視覺框選轉為原始頁面座標，並以 `OcrImageHelper.CalculateRenderWidth` 依 `OcrEngine.MaxImageDimension` 限制渲染寬度；透過 `IPdfRenderService.RenderPageBgraAsync`（失敗時降級 `RenderPageAsync` + `BitmapDecoder`）取得頁面影像，於 `Task.Run` 以 `OcrImageHelper.CropAndOrientBgra` 裁切並依頁面旋轉角度轉正，再交由引擎辨識。`RecognizePageAsync` 為整頁區域（0,0,1,1）；`RecognizeDocumentAsync` 逐頁辨識並回報 `IProgress<OcrProgressInfo>`、支援 `CancellationToken`。
+- `OcrTextFormattingHelper`：`NormalizeLineText` 移除 Windows OCR 在 CJK／全形字元相鄰間插入的多餘空白並保留英文與數字間距；`CombineDocumentPages` 以頁碼標頭合併整份文件結果。
+- `MainWindow.Ocr.cs`：處理區域拖曳框選（`InteractionMode.RunningOcr`）、目前頁面與整份文件 OCR 流程、進度取消 `ContentDialog` 及結果視窗（語言下拉、重新辨識、複製全部、匯出 UTF-8 `.txt`）；設定頁 OCR 語言保存於 `UserSettings.OcrLanguageTag`。
+
 ### 6.4 `ISettingsService` / `SettingsService`
 
 - 設定檔路徑：`%AppData%\Com.Mark.SimplePdfEditor\settings.json`（`Environment.SpecialFolder.ApplicationData`）。
@@ -443,13 +462,15 @@ public interface IPageMosaicService
 | `ThemeManager` | 十款主題色彩調色盤，獨立套用顯示模式與顏色主題至視覺根元素動態資源。 |
 | `WindowStateHelper` | 取得 `AppWindow`、設定圖示、依 `DisplayArea.WorkArea` 還原與保存視窗狀態。 |
 | `NativeFileDialogHelper` | 以 Win32 `comdlg32.dll` 的 `GetOpenFileNameW` 實作圖片選取對話框並記憶上次資料夾。 |
-| `NativeCursorHelper` | 以 `LoadCursorFromFile` 載入自訂握拳游標（`Assets/Cursors/PanGrabbing.cur`），並以 `SetWindowSubclass` 攔截 `WM_SETCURSOR` 在平移期間強制套用。 |
+| `NativeCursorHelper` | 以 `LoadCursorFromFile` 載入自訂握拳游標（`Assets/Cursors/PanGrabbing.cur`），透過 `IInputCursorStaticsInterop.CreateFromHCursor` 轉為 WinUI 3 `InputCursor`，於平移期間套用至 `CursorGrid`（`ProtectedCursor`）。 |
 | `WatermarkLayoutHelper` | 浮水印字級（16–96 pt）、不透明度、旋轉角度夾限，位置預設邊界與全頁平鋪中心計算。 |
 | `RenderScaleHelper` / `PageBrowserZoomHelper` | 螢幕 DPI 縮放與頁面瀏覽縮圖縮放（50%～250%）、縮圖渲染寬度分桶計算。 |
 | `ViewportZoomAnchorCalculator` | `Ctrl` + 滾輪縮放的指標錨點與目標捲動位移換算。 |
 | `PdfTextSearchHelper` | 跨頁搜尋結果比對、前後跳轉與文字命中範圍計算。 |
 | `InteractionStateMachine` | 頁面互動狀態（平移、拖曳、框選等）轉換管理。 |
 | `WinUiPrintHelper` | 以 WinUI 3 `PrintManager`／`PrintDocument` 開啟系統列印介面並輸出頁面影像。 |
+| `OcrImageHelper` | 依 OCR 引擎上限計算渲染寬度、裁切並依頁面旋轉角度轉正 BGRA 影像。 |
+| `OcrTextFormattingHelper` | 正規化 CJK／全形相鄰多餘空白，合併整份文件 OCR 結果並加上頁碼標頭。 |
 
 ## 7. 狀態管理與資料流
 
@@ -481,6 +502,7 @@ flowchart LR
 - **背景工作**：
   - `PdfSharpEditService` 的載入、儲存、合併、匯出與 `PdfSharpEditService.DrawAnnotations` 以 `Task.Run` 執行，回呼介面皆為 `async` 並傳遞 `CancellationToken`。
   - `PageMosaicService` 的馬賽克方格運算以 `Task.Run` 執行；WinRT 解碼／編碼使用 `.AsTask(cancellationToken)`。
+  - `PdfOcrService` 的影像裁切與轉正以 `Task.Run` 執行；OCR 辨識與整份文件批次迴圈支援 `CancellationToken`，WinRT 呼叫以 `.AsTask(cancellationToken)` 取消。
   - 函式庫層非同步呼叫使用 `ConfigureAwait(false)`；UI 層事件處理不使用。
 - **取消機制**：
   - `MainWindow` 以文件層級 `_pageRenderCts` 與 `_thumbnailRenderCts` 管理渲染取消；僅在重建頁面／縮放時取消舊渲染，避免 `ViewChanged`／`SizeChanged` 誤取消可視頁渲染。
@@ -495,7 +517,7 @@ flowchart LR
 - `TargetPlatformMinVersion`：`10.0.22000.0`
 - `Nullable`：`enable`、`ImplicitUsings`：`enable`、`TreatWarningsAsErrors`：`true`
 - `Platforms` / `PlatformTarget` / `RuntimeIdentifiers`：`x64;ARM64` / 依平台為 `x64` 或 `arm64` / `win-x64;win-arm64`
-- `Version`：`1.14.1`、`AssemblyVersion`：`1.14.0.0`、`FileVersion`：`1.14.1.0`
+- `Version`：`1.15.0`、`AssemblyVersion`：`1.15.0.0`、`FileVersion`：`1.15.0.0`
 - `Company`：`Mark`、`Product`：`簡單PDF編輯器`、`Copyright`：`Copyright © 2026 Mark`
 
 ### 9.2 應用程式專案設定（`SimplePdfEditor.csproj`）
@@ -532,6 +554,7 @@ dotnet publish src/SimplePdfEditor/SimplePdfEditor.csproj -c Release -r win-arm6
 | `WatermarkAndMosaicTests.cs` | 浮水印版面／平鋪／屬性夾限、浮水印再編輯與群組同步／刪除、Undo/Redo、PDF 匯出、馬賽克方格強度設定與重算。 |
 | `PageBrowserZoomTests.cs` | 頁面瀏覽縮放夾限、縮圖尺寸與渲染寬度分桶、縮放錨點計算。 |
 | `ArchitectureOptimizationTests.cs` | 互動狀態機、渲染縮放與結構重構後的核心邏輯測試。 |
+| `PdfOcrTests.cs` | OCR 文字正規化、影像裁切與旋轉、`PdfOcrService` 區域／整頁流程、`InteractionStateMachine` OCR 狀態轉換。 |
 
 執行：`dotnet test SimplePdfEditor.sln -c Debug -p:Platform=x64`。
 
@@ -561,6 +584,7 @@ dotnet publish src/SimplePdfEditor/SimplePdfEditor.csproj -c Release -r win-arm6
 - **新增標註種類**：擴充 `AnnotationKind`、`EditorToolMode`、`AnnotationStyleResolver`、`MainWindow.Annotations` 重疊層繪製與 `PdfSharpEditService.DrawAnnotations`。
 - **更多浮水印樣式**：擴充 `WatermarkOptions` 與 `WatermarkLayoutHelper`（例如字型家族、外框或圖片浮水印）。
 - **更多語言與無障礙**：擴充 `Strings/` 資源與 `AutomationProperties`。
+- **擴充 OCR 引擎**：實作 `IOcrEngine` 並更換 DI 註冊即可改用其他離線或原生 OCR 引擎（目前以 Windows 11 內建 OCR 實作）。
 - **表單填寫與原生文字選取**：目前以框選區域複製文字為主，可再擴充任意範圍文字選取與表單互動。
 
 ## 14. 相關文件

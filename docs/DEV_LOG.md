@@ -4,6 +4,68 @@
 
 ---
 
+## 2026-12-16 - v1.15.0（更新專案文件並提交 GitHub Release）
+
+### 目標
+補齊 v1.15.0 OCR 功能相關的使用者與技術文件，驗證建置與測試後提交至 GitHub 並建立 GitHub Release。
+
+### 變更
+- `README.md`、`docs/USER_GUIDE.md`、`docs/ARCHITECTURE.md`、`docs/DESIGN.md`、`docs/PRIVACY.md`：更新版本至 v1.15.0，補充離線 OCR 功能、工具列與選單操作、快捷鍵 `X`、OCR 結果視窗與匯出、設定頁 OCR 語言、服務抽象與影像處理流程、隱私說明與已知限制。
+- `CHANGELOG.md`、`RELEASE_NOTES.md`：新增 v1.15.0 離線 OCR 功能說明。
+- 驗證：`dotnet build SimplePdfEditor.sln -c Debug -p:Platform=x64`（0 警告 0 錯誤）與 `dotnet test`（77 項通過）。
+
+### 問題與解法
+- 先前工作目錄僅有程式碼、資源與開發紀錄異動，`CHANGELOG.md`／`RELEASE_NOTES.md` 仍停在 1.14.2，README 與 docs 未反映 OCR 功能 → 逐一補齊版本與功能文件內容。
+
+### 待辦
+- 尚待使用者於 Windows 11 實機測試 OCR 並回報結果。
+
+---
+
+## 2026-12-16 - v1.15.0（新增 PDF 圖片離線 OCR 文字辨識功能）
+
+### 目標
+為「簡單PDF編輯器」新增離線 OCR 文字辨識功能，支援框選區域 OCR、整頁 OCR 與整份文件批次 OCR，並提供結果檢視／編輯、語言切換重新辨識、一鍵複製與匯出 `.txt`。
+
+### 變更
+- `Models/OcrLanguageOption.cs`、`Models/OcrTextLine.cs`、`Models/OcrRecognitionResult.cs`、`Models/OcrProgressInfo.cs`：新增 OCR 語言、行級結果與批次進度模型。
+- `Models/EditorToolMode.cs`、`Models/UserSettings.cs`、`Helpers/InteractionStateMachine.cs`：新增 `EditorToolMode.Ocr`、`UserSettings.OcrLanguageTag` 與 `InteractionMode.RunningOcr`。
+- `Helpers/OcrTextFormattingHelper.cs`、`Helpers/OcrImageHelper.cs`：實作 CJK 字元間多餘空白正規化、多頁文字彙整、依框選比例與 `MaxImageDimension` 計算最佳渲染寬度，以及區域裁切與旋轉轉正。
+- `Services/IOcrEngine.cs`、`Services/WindowsOcrEngine.cs`、`Services/IPdfOcrService.cs`、`Services/PdfOcrService.cs`：建立可擴充的 OCR 引擎與服務抽象，第一階段以 Windows 11 內建 `Windows.Media.Ocr.OcrEngine` 實作零外部依賴離線辨識（原生支援 x64／ARM64）。
+- `Services/IDialogService.cs`、`Services/WinUiDialogService.cs`：新增 `PickSaveTextFileAsync` 支援匯出 UTF-8 `.txt` 文字檔。
+- `App.xaml.cs`、`ViewModels/MainViewModel.cs`、`Views/MainWindow.xaml`、`Views/MainWindow.xaml.cs`、`Views/MainWindow.Annotations.cs`、`Views/MainWindow.PageAndSettings.cs`、`Views/MainWindow.Search.cs`、`Views/MainWindow.Ocr.cs`、`Strings/zh-Hant/Resources.resw`：新增工具列「區域 OCR」按鈕、單鍵快捷鍵 `X`、「工具」選單（區域／目前頁面／整份文件 OCR）、設定頁 OCR 語言選項、進度取消對話框與 OCR 結果視窗。
+- `tests/SimplePdfEditor.Tests/PdfOcrTests.cs`：新增文字正規化、影像裁切旋轉、`PdfOcrService` 流程與 `InteractionStateMachine` 單元測試。
+- `Directory.Build.props`：版本遞增為 `1.15.0`。
+
+### 問題與解法
+- Windows 內建 OCR 會在每個 CJK 字元之間自動插入空白（如 `"簡 單 編 輯 器"`）→ 於 `OcrTextFormattingHelper.NormalizeLineText` 移除 CJK／全形字元相鄰間的多餘空白，並保留英文單字與數字間空格。
+- 直向 PDF 頁面若僅依寬度上限渲染可能使高度超過 `OcrEngine.MaxImageDimension` → 於 `OcrImageHelper.CalculateRenderWidth` 同時考量高寬比，確保寬高皆不超限。
+- WinUI 3 `TextBox` 若在物件初始設定式中先指派 `Text` 再設 `AcceptsReturn = true`，會於第一個換行字元截斷文字導致初次開啟結果視窗僅顯示第一行 → 將 `AcceptsReturn = true` 與 `TextWrapping = TextWrapping.Wrap` 移至 `Text = initialText` 之前。
+
+### 待辦
+- 尚待使用者於 Windows 11 實機以實際掃描 PDF 測試中英文框選 OCR、旋轉頁 OCR 與整份文件匯出效果。
+
+---
+
+## 2026-12-16 - v1.14.2（修正瀏覽模式拖曳平移未顯示握拳游標）
+
+### 目標
+修正瀏覽模式按住左鍵拖曳平移頁面時，未能顯示自訂 grabbing 握拳游標（`Assets/Cursors/PanGrabbing.cur`）的問題。
+
+### 變更
+- `Helpers/NativeCursorHelper.cs`：移除原本的 Win32 `SetWindowSubclass`／`WM_SETCURSOR`／`SetCursor` 攔截實作，改以 `LoadCursorFromFile` 載入 `Assets/Cursors/PanGrabbing.cur` 後，透過 Windows App SDK 官方 COM 互通介面 `IInputCursorStaticsInterop.CreateFromHCursor`（經由 CsWinRT `ActivationFactory.Get`）轉換為 WinUI 3 原生 `InputCursor`（`InputCustomCursor`）並快取；若載入失敗則降級為 `InputSystemCursorShape.SizeAll`。
+- `Views/CursorGrid.cs`、`Views/MainWindow.xaml`：新增公開 `UIElement.ProtectedCursor` 的 `CursorGrid`，將 `PageViewportHost` 改為 `CursorGrid`。
+- `Views/MainWindow.Rendering.cs`、`Views/MainWindow.xaml.cs`：平移開始時設定 `PageViewportHost.Cursor = NativeCursorHelper.GetPanningCursor()`，於釋放左鍵、指標擷取遺失、視窗失焦、切換分頁或切換工具時統一透過 `EndPanning` 清除游標並退出平移狀態。
+- `Directory.Build.props`、`CHANGELOG.md`、`RELEASE_NOTES.md`、`docs/ARCHITECTURE.md`：版本遞增為 `1.14.2` 並同步說明。
+
+### 問題與解法
+- WinUI 3（Windows App SDK 1.8）的 `ContentIsland`／`InputPointerSource` 游標由 `UIElement.ProtectedCursor`（`InputCursor`）管線控制，直接以 Win32 `SetWindowSubclass` 攔截 `WM_SETCURSOR` 並呼叫 `SetCursor` 會被 WinUI 輸入管線覆蓋，導致拖曳時仍顯示預設箭頭 → 改用 `IInputCursorStaticsInterop.CreateFromHCursor` 將自訂 `.cur` 轉為 `InputCustomCursor`，並設定至 `PageViewportHost.ProtectedCursor`（搭配指標擷取），於執行期實測已確認成功建立 `Microsoft.UI.Input.InputCustomCursor`。
+
+### 待辦
+- 尚待使用者於 Windows 11 實機操作確認瀏覽模式左鍵按住拖曳平移的握拳游標顯示效果。
+
+---
+
 ## 2026-12-16 - v1.14.1（更新專案文件並發布 GitHub Release）
 
 ### 目標

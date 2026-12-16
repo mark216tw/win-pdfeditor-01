@@ -45,6 +45,8 @@ public partial class App : Application
                 services.AddSingleton<WinRtPdfRenderService>();
                 services.AddSingleton<IPdfRenderService, PdfiumPdfRenderService>();
                 services.AddSingleton<IPageMosaicService, PageMosaicService>();
+                services.AddSingleton<IOcrEngine, WindowsOcrEngine>();
+                services.AddSingleton<IPdfOcrService, PdfOcrService>();
                 services.AddSingleton<IPdfEditService, PdfSharpEditService>();
                 services.AddSingleton<PdfTextService>();
                 services.AddSingleton<IPdfTextService, PdfiumTextService>();
