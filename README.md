@@ -50,6 +50,7 @@
 - **OCR 設定**：偏好設定可選擇 OCR 辨識語言（或跟隨 Windows 系統語言），設定自動保存。
 - **原生列印**：透過 WinUI 3 `PrintManager`／`PrintDocument` 開啟 Windows 系統列印預覽與設定對話框。
 - **視窗狀態記憶**：關閉時保存視窗位置、大小與最大化狀態，啟動時檢查螢幕工作區邊界後還原。
+- **記憶瀏覽狀態**：偏好設定可開啟（預設關閉）；啟用後自動記憶所有頁籤、閱讀進度（頁碼、頁面內捲動位置、縮放與檢視模式）與標註內容，關閉程式不再詢問儲存，下次啟動自動還原。
 - **未儲存保護**：分頁與視窗關閉前提醒儲存；分頁標題以 `*` 標示未儲存變更。
 - **檔案關聯**：於「說明 → 偏好設定」對話框註冊／解除 `.pdf` 檔案關聯（寫入 `HKCU`，免系統管理員權限），並可一鍵開啟 Windows 11 預設應用程式設定。
 
@@ -162,7 +163,7 @@ docs/                          # 使用指南、架構、設計與開發紀錄
 ## 隱私權與安全性
 
 - 本應用程式完全離線運作，不會連線至網際網路，也不包含遙測或廣告。
-- 使用者設定僅儲存於 `%AppData%\Com.Mark.SimplePdfEditor\settings.json`。
+- 使用者設定儲存於 `%AppData%\Com.Mark.SimplePdfEditor\settings.json`；啟用「記憶瀏覽狀態」時另於同資料夾儲存 `browsing-session.json`，停用後會自動清除。
 - 密碼保護 PDF 的密碼僅暫存於記憶體，不寫入磁碟。
 - `.pdf` 檔案關聯僅寫入目前使用者的 `HKCU\Software\Classes` 與 `HKCU\Software\RegisteredApplications`，不修改系統層級金鑰，也不需要系統管理員權限。
 - 詳細內容請見 [隱私權政策](docs/PRIVACY.md) 與 [安全性政策](SECURITY.md)。

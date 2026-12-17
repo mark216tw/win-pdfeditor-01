@@ -1251,6 +1251,34 @@ public sealed partial class MainWindow : Window
             Child = savingContent
         };
 
+        var rememberToggle = new ToggleSwitch
+        {
+            Header = _resourceService.GetString("SettingsRememberBrowsingLabel"),
+            IsOn = _viewModel.Settings.RememberBrowsingState
+        };
+        rememberToggle.Toggled += (_, _) =>
+        {
+            _viewModel.Settings.RememberBrowsingState = rememberToggle.IsOn;
+        };
+        var browsingContent = new StackPanel { Spacing = 8 };
+        browsingContent.Children.Add(new TextBlock
+        {
+            Text = _resourceService.GetString("SettingsBrowsingHeader"),
+            Style = (Style)Application.Current.Resources["AppSubtitleTextStyle"]
+        });
+        browsingContent.Children.Add(rememberToggle);
+        browsingContent.Children.Add(new TextBlock
+        {
+            Text = _resourceService.GetString("SettingsRememberBrowsingDescription"),
+            Style = (Style)Application.Current.Resources["AppCaptionTextStyle"],
+            TextWrapping = TextWrapping.Wrap
+        });
+        var browsingCard = new Border
+        {
+            Style = (Style)Application.Current.Resources["AppCardBorderStyle"],
+            Child = browsingContent
+        };
+
         var ocrLanguageOptions = BuildOcrLanguageOptions();
         var ocrLangCombo = new ComboBox
         {
@@ -1297,6 +1325,7 @@ public sealed partial class MainWindow : Window
         rootPanel.Children.Add(assocCard);
         rootPanel.Children.Add(appearanceCard);
         rootPanel.Children.Add(savingCard);
+        rootPanel.Children.Add(browsingCard);
         rootPanel.Children.Add(ocrCard);
 
         var scrollViewer = new ScrollViewer

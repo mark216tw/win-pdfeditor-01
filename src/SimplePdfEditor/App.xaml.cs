@@ -51,6 +51,7 @@ public partial class App : Application
                 services.AddSingleton<PdfTextService>();
                 services.AddSingleton<IPdfTextService, PdfiumTextService>();
                 services.AddSingleton<IAnnotationStore, AnnotationStore>();
+                services.AddSingleton<IBrowsingSessionService, BrowsingSessionService>();
                 services.AddSingleton<IPageExportService, PageExportService>();
                 services.AddTransient<IDialogService, WinUiDialogService>();
                 services.AddSingleton<MainViewModel>();

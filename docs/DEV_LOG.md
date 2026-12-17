@@ -4,6 +4,30 @@
 
 ---
 
+## 2026-12-17 - v1.16.4（偏好設定新增記憶瀏覽狀態）
+
+### 目標
+於偏好設定新增「記憶瀏覽狀態」選項（預設不啟用）。啟用後自動記憶所有頁籤、閱讀進度與標註內容，關閉程式時不詢問儲存，啟動時自動還原。
+
+### 變更
+- `Models/UserSettings.cs`：新增 `RememberBrowsingState`（預設 `false`）。
+- `Models/BrowsingSessionState.cs`、`Models/BrowsingSessionTab.cs`、`Services/IBrowsingSessionService.cs`、`Services/BrowsingSessionService.cs`：新增瀏覽狀態模型與 JSON 儲存服務（`%AppData%/Com.Mark.SimplePdfEditor/browsing-session.json`），保存頁籤清單、作用中頁籤、檢視模式、頁碼瀏覽縮放、各頁籤閱讀頁碼／縮放／未儲存狀態／頁面內閱讀位置（頁碼與標準化 X、Y 比例）與完整頁面及標註資料。
+- `Helpers/ReadingPosition.cs`、`Helpers/ViewportZoomAnchorCalculator.cs`：新增閱讀位置擷取與還原偏移計算，使用頁面內標準化座標，支援單頁內捲動、水平捲動與不同視窗尺寸。
+- `ViewModels/DocumentTabViewModel.cs`、`ViewModels/MainViewModel.cs`：每個頁籤保存 `ScrollAnchorPageIndex`／`ScrollAnchorNormalizedX`／`ScrollAnchorNormalizedY`；新增 `RestoreBrowsingSessionAsync` 與 `SaveBrowsingSessionAsync`，依設定還原或保存工作階段；未啟用時清除舊狀態檔。`App.xaml.cs` 註冊服務。
+- `Views/MainWindow.Rendering.cs`、`Views/MainWindow.xaml.cs`：`PageScrollViewer_ViewChanged` 即時擷取作用中頁籤的實際捲動位置；還原頁籤時等待版面配置與視窗尺寸就緒後套用標準化閱讀位置（並以 `SizeChanged` 重試），關閉程式儲存工作階段前再次擷取最新位置。
+- `Views/MainWindow.PageAndSettings.cs`、`Strings/zh-Hant/Resources.resw`：偏好設定新增「瀏覽狀態」卡片與「記憶瀏覽狀態」開關及說明文字。
+- `tests/SimplePdfEditor.Tests/BrowsingSessionTests.cs`：新增預設值、工作階段序列化往返（含閱讀位置）、儲存／還原未儲存頁籤與標註、單頁內與縮放水平閱讀位置還原、停用時清除狀態檔測試。
+- `Directory.Build.props`、`CHANGELOG.md`、`RELEASE_NOTES.md`：版本更新為 `1.16.4`。
+
+### 問題與解法
+- 為保留插入／刪除頁面、旋轉與所有標註編輯，不重新讀取 PDF 後套用旁檔，而是直接序列化目前頁籤的頁面模型與標註，還原時直接建立分頁，並保留各頁籤的未儲存狀態。
+
+### 待辦
+- 尚未處理密碼保護 PDF 在啟動自動還原時的重新解鎖流程（若原始 PDF 需要密碼，渲染可能失敗）。
+- 尚未實測實際關閉再啟動的完整流程。
+
+---
+
 ## 2026-12-16 - v1.16.3（修正選取中文字出現大片藍色色塊）
 
 ### 目標

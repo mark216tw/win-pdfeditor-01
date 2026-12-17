@@ -157,6 +157,95 @@ public static class ViewportZoomAnchorCalculator
         return (targetH, targetV);
     }
 
+    public static ReadingPosition? CaptureReadingPosition(
+        IReadOnlyList<(double Width, double Height)> pageSizes,
+        double pageSpacing,
+        double horizontalOffset,
+        double verticalOffset,
+        double viewportWidth)
+    {
+        if (pageSizes.Count == 0)
+        {
+            return null;
+        }
+
+        var contentY = Math.Max(0.0, verticalOffset);
+        double currentY = 0;
+        var pageIndex = -1;
+        var normalizedY = 0.0;
+
+        for (var i = 0; i < pageSizes.Count; i++)
+        {
+            var pageTop = currentY;
+            var pageBottom = pageTop + pageSizes[i].Height;
+            if (contentY <= pageBottom)
+            {
+                pageIndex = i;
+                normalizedY = pageSizes[i].Height > 0
+                    ? Math.Clamp((contentY - pageTop) / pageSizes[i].Height, 0.0, 1.0)
+                    : 0.0;
+                break;
+            }
+
+            currentY = pageBottom + pageSpacing;
+        }
+
+        if (pageIndex < 0)
+        {
+            pageIndex = pageSizes.Count - 1;
+            normalizedY = 1.0;
+        }
+
+        var maxPageWidth = pageSizes.Max(p => p.Width);
+        var contentWidth = Math.Max(viewportWidth, maxPageWidth);
+        var pageLeft = Math.Max(0.0, (contentWidth - pageSizes[pageIndex].Width) / 2.0);
+        var normalizedX = pageSizes[pageIndex].Width > 0
+            ? Math.Clamp((horizontalOffset - pageLeft) / pageSizes[pageIndex].Width, 0.0, 1.0)
+            : 0.0;
+
+        return new ReadingPosition(pageIndex, normalizedX, normalizedY);
+    }
+
+    public static (double HorizontalOffset, double VerticalOffset) CalculateReadingPositionOffsets(
+        ReadingPosition position,
+        IReadOnlyList<(double Width, double Height)> pageSizes,
+        double pageSpacing,
+        double viewportWidth,
+        double viewportHeight)
+    {
+        if (pageSizes.Count == 0 || position.PageIndex < 0 || position.PageIndex >= pageSizes.Count)
+        {
+            return (0.0, 0.0);
+        }
+
+        double pageTop = 0;
+        double totalContentHeight = 0;
+        double maxPageWidth = 0;
+        for (var i = 0; i < pageSizes.Count; i++)
+        {
+            if (i < position.PageIndex)
+            {
+                pageTop += pageSizes[i].Height + pageSpacing;
+            }
+
+            totalContentHeight += pageSizes[i].Height;
+            if (pageSizes[i].Width > maxPageWidth)
+            {
+                maxPageWidth = pageSizes[i].Width;
+            }
+        }
+
+        totalContentHeight += pageSpacing * Math.Max(0, pageSizes.Count - 1);
+        var anchorSize = pageSizes[position.PageIndex];
+        var contentWidth = Math.Max(viewportWidth, maxPageWidth);
+        var pageLeft = Math.Max(0.0, (contentWidth - anchorSize.Width) / 2.0);
+        var targetContentX = pageLeft + (Math.Clamp(position.NormalizedX, 0.0, 1.0) * anchorSize.Width);
+        var targetContentY = pageTop + (Math.Clamp(position.NormalizedY, 0.0, 1.0) * anchorSize.Height);
+        var targetH = Math.Clamp(targetContentX, 0.0, Math.Max(0.0, contentWidth - viewportWidth));
+        var targetV = Math.Clamp(targetContentY, 0.0, Math.Max(0.0, totalContentHeight - viewportHeight));
+        return (targetH, targetV);
+    }
+
     public static bool ShouldKeepMaterialized(
         double pageTop,
         double pageBottom,

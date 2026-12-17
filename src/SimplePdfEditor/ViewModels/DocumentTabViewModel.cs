@@ -44,6 +44,12 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ZoomPercentText))]
     public partial double ZoomFactor { get; set; } = 1.0;
 
+    public int ScrollAnchorPageIndex { get; set; } = -1;
+
+    public double ScrollAnchorNormalizedX { get; set; }
+
+    public double ScrollAnchorNormalizedY { get; set; }
+
     public string FileName => string.IsNullOrEmpty(FilePath) ? "未命名.pdf" : Path.GetFileName(FilePath);
 
     public string DisplayTitle => IsDirty ? $"{FileName} *" : FileName;

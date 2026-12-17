@@ -19,6 +19,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly IAnnotationStore _annotationStore;
     private readonly IPageExportService _pageExportService;
     private readonly IPdfPasswordStore? _passwordStore;
+    private readonly IBrowsingSessionService? _browsingSessionService;
     private readonly AppOptions _options;
     private readonly ILogger<MainViewModel> _logger;
 
@@ -33,7 +34,8 @@ public sealed partial class MainViewModel : ObservableObject
         IPageExportService pageExportService,
         IOptions<AppOptions> options,
         ILogger<MainViewModel> logger,
-        IPdfPasswordStore? passwordStore = null)
+        IPdfPasswordStore? passwordStore = null,
+        IBrowsingSessionService? browsingSessionService = null)
     {
         _pdfEditService = pdfEditService;
         _pdfRenderService = pdfRenderService;
@@ -44,6 +46,7 @@ public sealed partial class MainViewModel : ObservableObject
         _annotationStore = annotationStore;
         _pageExportService = pageExportService;
         _passwordStore = passwordStore;
+        _browsingSessionService = browsingSessionService;
         _options = options.Value;
         _logger = logger;
         StatusMessage = _resourceService.GetString("StatusReady");
@@ -241,6 +244,110 @@ public sealed partial class MainViewModel : ObservableObject
     {
         Settings.IsSidebarOpen = IsSidebarOpen;
         await _settingsService.SaveAsync(Settings);
+    }
+
+    public async Task RestoreBrowsingSessionAsync(CancellationToken cancellationToken = default)
+    {
+        if (!Settings.RememberBrowsingState || _browsingSessionService is null)
+        {
+            return;
+        }
+
+        var session = await _browsingSessionService.LoadAsync(cancellationToken);
+        if (session is null || session.Tabs.Count == 0)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            DocumentTabViewModel? activeTab = null;
+            for (var i = 0; i < session.Tabs.Count; i++)
+            {
+                var tabState = session.Tabs[i];
+                if (string.IsNullOrWhiteSpace(tabState.FilePath)
+                    || !File.Exists(tabState.FilePath)
+                    || tabState.Pages is null
+                    || tabState.Pages.Count == 0
+                    || Documents.Any(d => string.Equals(d.FilePath, tabState.FilePath, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                var tab = new DocumentTabViewModel(tabState.FilePath, tabState.Pages, _options.DefaultZoom);
+                tab.ZoomFactor = double.IsFinite(tabState.ZoomFactor)
+                    ? Math.Clamp(tabState.ZoomFactor, _options.MinZoom, _options.MaxZoom)
+                    : _options.DefaultZoom;
+                tab.SelectedPageIndex = Math.Clamp(tabState.SelectedPageIndex, 0, tab.PageCount - 1);
+                tab.ScrollAnchorPageIndex = tabState.ScrollAnchorPageIndex >= 0 && tabState.ScrollAnchorPageIndex < tab.PageCount
+                    ? tabState.ScrollAnchorPageIndex
+                    : -1;
+                tab.ScrollAnchorNormalizedX = double.IsFinite(tabState.ScrollAnchorNormalizedX)
+                    ? Math.Clamp(tabState.ScrollAnchorNormalizedX, 0.0, 1.0)
+                    : 0.0;
+                tab.ScrollAnchorNormalizedY = double.IsFinite(tabState.ScrollAnchorNormalizedY)
+                    ? Math.Clamp(tabState.ScrollAnchorNormalizedY, 0.0, 1.0)
+                    : 0.0;
+                tab.IsDirty = tabState.IsDirty;
+                Documents.Add(tab);
+                if (i == session.ActiveTabIndex)
+                {
+                    activeTab = tab;
+                }
+            }
+
+            if (Documents.Count > 0)
+            {
+                ViewMode = session.ViewMode;
+                PageBrowserZoomFactor = PageBrowserZoomHelper.ClampZoom(session.PageBrowserZoomFactor);
+                ActiveDocument = activeTab ?? Documents[0];
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "還原瀏覽狀態失敗。");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task SaveBrowsingSessionAsync(CancellationToken cancellationToken = default)
+    {
+        if (_browsingSessionService is null)
+        {
+            return;
+        }
+
+        if (!Settings.RememberBrowsingState)
+        {
+            _browsingSessionService.Clear();
+            return;
+        }
+
+        var tabs = Documents.Select(doc => new BrowsingSessionTab
+        {
+            FilePath = doc.FilePath,
+            SelectedPageIndex = doc.SelectedPageIndex,
+            ZoomFactor = doc.ZoomFactor,
+            IsDirty = doc.IsDirty,
+            ScrollAnchorPageIndex = doc.ScrollAnchorPageIndex,
+            ScrollAnchorNormalizedX = doc.ScrollAnchorNormalizedX,
+            ScrollAnchorNormalizedY = doc.ScrollAnchorNormalizedY,
+            Pages = doc.GetPageModels().Select(page => page.Clone()).ToList()
+        }).ToList();
+
+        var session = new BrowsingSessionState
+        {
+            ActiveTabIndex = ActiveDocument is not null ? Documents.IndexOf(ActiveDocument) : -1,
+            ViewMode = ViewMode,
+            PageBrowserZoomFactor = PageBrowserZoomFactor,
+            Tabs = tabs
+        };
+
+        await _browsingSessionService.SaveAsync(session, cancellationToken);
     }
 
     public Task<DocumentTabViewModel?> OpenDocumentAsync(string filePath, CancellationToken cancellationToken = default) =>

@@ -25,5 +25,8 @@ public sealed class UserSettings
     /// <summary>OCR 辨識語言標籤（例如 zh-Hant、en-US；空字串表示跟隨 Windows 系統語言）。</summary>
     public string OcrLanguageTag { get; set; } = string.Empty;
 
+    /// <summary>是否記憶瀏覽狀態（頁籤、閱讀進度與標註內容）；啟用後關閉程式不詢問儲存，啟動時自動還原。</summary>
+    public bool RememberBrowsingState { get; set; }
+
     public List<string> RecentFiles { get; set; } = [];
 }

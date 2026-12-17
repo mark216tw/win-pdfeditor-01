@@ -31,12 +31,25 @@ public sealed partial class MainWindow : Window
 {
     // ─── 連續多頁容器建立、捲動同步與延遲渲染 ──────────────────
 
-    private async Task RebuildPageHostsAsync(bool scrollToSelectedPage = false, bool renderThumbnailsAfter = false)
+    private async Task RebuildPageHostsAsync(
+        bool scrollToSelectedPage = false,
+        bool renderThumbnailsAfter = false,
+        bool restoreReadingPosition = false)
     {
         CancelPageRender();
         if (renderThumbnailsAfter)
         {
             CancelThumbnailRender();
+        }
+
+        var doc = _viewModel.ActiveDocument;
+        if (restoreReadingPosition && doc is not null)
+        {
+            BeginRestoreReadingPosition(doc, disableAnimation: true);
+        }
+        else
+        {
+            CancelPendingReadingPositionRestore();
         }
 
         _pageHosts.Clear();
@@ -46,7 +59,6 @@ public sealed partial class MainWindow : Window
         _pendingScrollTargetOffset = null;
         _isPendingScrollTargetQueued = false;
 
-        var doc = _viewModel.ActiveDocument;
         if (doc is null)
         {
             return;
@@ -89,7 +101,7 @@ public sealed partial class MainWindow : Window
             PagesStackPanel.Children.Add(container);
         }
 
-        if (scrollToSelectedPage && doc.SelectedPageIndex >= 0)
+        if (scrollToSelectedPage && !restoreReadingPosition && doc.SelectedPageIndex >= 0)
         {
             if (doc.SelectedPageIndex > 0 || PageScrollViewer.VerticalOffset > 0)
             {
@@ -677,6 +689,148 @@ public sealed partial class MainWindow : Window
         PageScrollViewer.ChangeView(null, targetY, null, disableAnimation);
     }
 
+    private void BeginRestoreReadingPosition(DocumentTabViewModel doc, bool disableAnimation)
+    {
+        _pendingReadingPositionDisableAnimation = disableAnimation;
+        _pendingReadingPositionDoc = doc;
+        _isRestoringReadingPosition = true;
+        var version = ++_pendingReadingPositionVersion;
+        DispatcherQueue.TryEnqueue(() => TryApplyPendingReadingPosition(version, finalPass: false));
+    }
+
+    private void CancelPendingReadingPositionRestore()
+    {
+        _pendingReadingPositionVersion++;
+        _pendingReadingPositionDoc = null;
+        _isRestoringReadingPosition = false;
+    }
+
+    private void TryApplyPendingReadingPosition(int version, bool finalPass)
+    {
+        if (version != _pendingReadingPositionVersion)
+        {
+            return;
+        }
+
+        var doc = _pendingReadingPositionDoc;
+        if (doc is null || !ReferenceEquals(_viewModel.ActiveDocument, doc))
+        {
+            return;
+        }
+
+        if (_pageHosts.Count == 0 || _pageHosts.Count != doc.Pages.Count)
+        {
+            return;
+        }
+
+        PageScrollViewer.UpdateLayout();
+        var viewportWidth = PageScrollViewer.ViewportWidth > 0
+            ? PageScrollViewer.ViewportWidth
+            : PageViewportHost.ActualWidth;
+        var viewportHeight = PageScrollViewer.ViewportHeight > 0
+            ? PageScrollViewer.ViewportHeight
+            : PageViewportHost.ActualHeight;
+        if (viewportWidth <= 0 || viewportHeight <= 0)
+        {
+            return;
+        }
+
+        ApplyReadingPosition(doc, _pendingReadingPositionDisableAnimation, viewportWidth, viewportHeight);
+
+        if (!finalPass)
+        {
+            DispatcherQueue.TryEnqueue(() => TryApplyPendingReadingPosition(version, finalPass: true));
+            return;
+        }
+
+        _pendingReadingPositionDoc = null;
+        _isRestoringReadingPosition = false;
+        CaptureActiveReadingPosition();
+    }
+
+    private void ApplyReadingPosition(
+        DocumentTabViewModel doc,
+        bool disableAnimation,
+        double viewportWidth,
+        double viewportHeight)
+    {
+        if (_pageHosts.Count == 0 || _pageHosts.Count != doc.Pages.Count)
+        {
+            return;
+        }
+
+        var pageSizes = _pageHosts.Select(h => (Width: h.DisplayWidth, Height: h.DisplayHeight)).ToList();
+        double targetH;
+        double targetV;
+        if (doc.ScrollAnchorPageIndex >= 0 && doc.ScrollAnchorPageIndex < pageSizes.Count)
+        {
+            var anchor = new ReadingPosition(
+                doc.ScrollAnchorPageIndex,
+                Math.Clamp(doc.ScrollAnchorNormalizedX, 0.0, 1.0),
+                Math.Clamp(doc.ScrollAnchorNormalizedY, 0.0, 1.0));
+            (targetH, targetV) = ViewportZoomAnchorCalculator.CalculateReadingPositionOffsets(
+                anchor,
+                pageSizes,
+                PageSpacing,
+                viewportWidth,
+                viewportHeight);
+        }
+        else
+        {
+            var pageIndex = Math.Clamp(doc.SelectedPageIndex, 0, pageSizes.Count - 1);
+            var pageHeights = pageSizes.Select(p => p.Height).ToList();
+            targetH = 0;
+            targetV = ViewportZoomAnchorCalculator.CalculatePageTop(pageHeights, PageSpacing, pageIndex);
+        }
+
+        _pendingScrollTargetOffset = (targetH, targetV);
+        _isPendingScrollTargetQueued = true;
+        var changed = PageScrollViewer.ChangeView(targetH, targetV, null, disableAnimation);
+        if (!changed
+            || (Math.Abs(PageScrollViewer.HorizontalOffset - targetH) < 1.0
+                && Math.Abs(PageScrollViewer.VerticalOffset - targetV) < 1.0))
+        {
+            _pendingScrollTargetOffset = null;
+        }
+
+        _isPendingScrollTargetQueued = false;
+        ScheduleVisiblePagesRender();
+    }
+
+    private void CaptureActiveReadingPosition()
+    {
+        var doc = _viewModel.ActiveDocument;
+        if (doc is null
+            || _viewModel.IsPageBrowserMode
+            || _pageHosts.Count == 0
+            || _pageHosts.Count != doc.Pages.Count)
+        {
+            return;
+        }
+
+        var viewportWidth = PageScrollViewer.ViewportWidth > 0
+            ? PageScrollViewer.ViewportWidth
+            : PageViewportHost.ActualWidth;
+        if (viewportWidth <= 0)
+        {
+            return;
+        }
+
+        var pageSizes = _pageHosts.Select(h => (Width: h.DisplayWidth, Height: h.DisplayHeight)).ToList();
+        var position = ViewportZoomAnchorCalculator.CaptureReadingPosition(
+            pageSizes,
+            PageSpacing,
+            PageScrollViewer.HorizontalOffset,
+            PageScrollViewer.VerticalOffset,
+            viewportWidth);
+        if (position is { } captured)
+        {
+            doc.ScrollAnchorPageIndex = captured.PageIndex;
+            doc.ScrollAnchorNormalizedX = captured.NormalizedX;
+            doc.ScrollAnchorNormalizedY = captured.NormalizedY;
+        }
+    }
+
     private void UpdateSelectedPageFromScrollPosition()
     {
         var doc = _viewModel.ActiveDocument;
@@ -713,6 +867,11 @@ public sealed partial class MainWindow : Window
             _pendingScrollTargetOffset = null;
         }
 
+        if (!_isRestoringReadingPosition)
+        {
+            CaptureActiveReadingPosition();
+        }
+
         UpdateSelectedPageFromScrollPosition();
         ScheduleVisiblePagesRender();
     }
@@ -720,6 +879,11 @@ public sealed partial class MainWindow : Window
     private void PageScrollViewer_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         ScheduleVisiblePagesRender();
+        if (_pendingReadingPositionDoc is not null)
+        {
+            var version = _pendingReadingPositionVersion;
+            DispatcherQueue.TryEnqueue(() => TryApplyPendingReadingPosition(version, finalPass: false));
+        }
     }
 
     private void PageViewportHost_PointerPressed(object sender, PointerRoutedEventArgs e)

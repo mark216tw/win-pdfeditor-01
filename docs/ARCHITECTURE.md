@@ -254,6 +254,7 @@ sequenceDiagram
 | `PdfTextService` | `PdfTextService` | Singleton（PdfPig 降級用） |
 | `IPdfTextService` | `PdfiumTextService` | Singleton |
 | `IAnnotationStore` | `AnnotationStore` | Singleton |
+| `IBrowsingSessionService` | `BrowsingSessionService` | Singleton |
 | `IPageExportService` | `PageExportService` | Singleton |
 | `IDialogService` | `WinUiDialogService` | Transient |
 | `MainViewModel` | `MainViewModel` | Singleton |

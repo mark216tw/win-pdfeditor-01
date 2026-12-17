@@ -108,6 +108,10 @@ public sealed partial class MainWindow : Window
     private bool _isUpdatingSelectionFromThumbnail;
     private bool _isInitializingStyleBar;
     private bool _allowCloseWithoutPrompt;
+    private int _pendingReadingPositionVersion;
+    private DocumentTabViewModel? _pendingReadingPositionDoc;
+    private bool _pendingReadingPositionDisableAnimation;
+    private bool _isRestoringReadingPosition;
 
     // 搜尋狀態
     private List<PdfSearchMatch> _searchMatches = [];
@@ -391,6 +395,11 @@ public sealed partial class MainWindow : Window
             WindowStateHelper.RestoreWindowState(_appWindow, _viewModel.Settings);
             ApplyAppearance(_viewModel.Settings.ColorTheme, _viewModel.Settings.ThemeMode);
             ApplySidebarVisibility();
+            if (_viewModel.Settings.RememberBrowsingState)
+            {
+                await _viewModel.RestoreBrowsingSessionAsync();
+            }
+
             RefreshRecentFilesUi();
             UpdateUiState();
 
@@ -420,7 +429,12 @@ public sealed partial class MainWindow : Window
         WindowStateHelper.CaptureWindowState(_appWindow, _viewModel.Settings);
         args.Cancel = true;
 
-        if (_viewModel.HasAnyUnsavedDocuments)
+        if (_viewModel.Settings.RememberBrowsingState)
+        {
+            CaptureActiveReadingPosition();
+            await _viewModel.SaveBrowsingSessionAsync();
+        }
+        else if (_viewModel.HasAnyUnsavedDocuments)
         {
             var dirtyDocs = _viewModel.Documents.Where(d => d.IsDirty).ToList();
             foreach (var doc in dirtyDocs)
@@ -453,7 +467,10 @@ public sealed partial class MainWindow : Window
                 AttachActiveDocument(_viewModel.ActiveDocument);
                 SyncDocumentTabs();
                 UpdateUiState();
-                _ = RebuildPageHostsAsync(scrollToSelectedPage: true, renderThumbnailsAfter: true);
+                _ = RebuildPageHostsAsync(
+                    scrollToSelectedPage: true,
+                    renderThumbnailsAfter: true,
+                    restoreReadingPosition: true);
                 ApplyDocumentViewMode();
                 break;
 
@@ -571,6 +588,7 @@ public sealed partial class MainWindow : Window
         }
         else
         {
+            CancelPendingReadingPositionRestore();
             ThumbnailListView.ItemsSource = null;
             PageBrowserGridView.ItemsSource = null;
             _pageHosts.Clear();
@@ -874,16 +892,13 @@ public sealed partial class MainWindow : Window
         }
 
         var pageIndex = doc.SelectedPageIndex;
-        DispatcherQueue.TryEnqueue(() =>
+        if (pageIndex < 0)
         {
-            if (!ReferenceEquals(_viewModel.ActiveDocument, doc) || _viewModel.IsPageBrowserMode || pageIndex < 0)
-            {
-                return;
-            }
+            return;
+        }
 
-            ScrollToPage(pageIndex, disableAnimation: true);
-            _ = RenderVisiblePagesAsync();
-        });
+        BeginRestoreReadingPosition(doc, disableAnimation: true);
+        _ = RenderVisiblePagesAsync();
     }
 
     private void SyncPageBrowserSelection(bool scrollIntoView)

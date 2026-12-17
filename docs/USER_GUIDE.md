@@ -1,6 +1,6 @@
 # 使用指南（USER GUIDE）
 
-本指南說明「簡單PDF編輯器（SimplePdfEditor）」的安裝、介面與各項操作。適用版本：v1.16.3。
+本指南說明「簡單PDF編輯器（SimplePdfEditor）」的安裝、介面與各項操作。適用版本：v1.16.4。
 
 ## 1. 安裝與啟動
 
@@ -235,6 +235,11 @@ src/SimplePdfEditor/bin/x64/Debug/net10.0-windows10.0.22000.0/SimplePdfEditor.ex
 - 相容讀取舊版 `.annotations.json` 旁檔：若 PDF 中沒有內嵌標註，會改讀取同名的 `.annotations.json`；舊旁檔若與目前 PDF 長度不符（PDF 在程式外被修改）會被忽略，避免標註套用到錯誤位置。
 - 關閉此選項後，儲存會把標註扁平化寫入 PDF 頁面內容（重開後無法再以標註物件編輯）。
 
+### 瀏覽狀態
+
+- **記憶瀏覽狀態**（預設關閉）：啟用後會自動記住所有開啟的頁籤、閱讀進度（頁碼、頁面內實際捲動位置、縮放比例與檢視模式）與標註內容，儲存於 `%AppData%\Com.Mark.SimplePdfEditor\browsing-session.json`。
+- 啟用時關閉程式不再詢問是否儲存未儲存分頁，下次啟動會自動還原上次的瀏覽狀態；停用後會清除已保存的狀態檔，恢復原本的未儲存保護詢問。
+
 ### OCR 文字辨識
 
 - **辨識語言**：可選擇「自動（跟隨 Windows 系統語言）」或 Windows 已安裝的特定 OCR 語言；此設定會保存於 `settings.json`，作為區域／頁面／整份文件 OCR 的預設語言。
@@ -250,7 +255,7 @@ src/SimplePdfEditor/bin/x64/Debug/net10.0-windows10.0.22000.0/SimplePdfEditor.ex
 
 ## 9. 視窗狀態與未儲存保護
 
-- 關閉視窗時會保存視窗位置、大小、最大化狀態、顯示模式、主題色彩與側邊欄狀態，存於 `%AppData%\Com.Mark.SimplePdfEditor\settings.json`。
+- 關閉視窗時會保存視窗位置、大小、最大化狀態、顯示模式、主題色彩、側邊欄狀態與「記憶瀏覽狀態」設定，存於 `%AppData%\Com.Mark.SimplePdfEditor\settings.json`；啟用「記憶瀏覽狀態」時另存 `browsing-session.json`。
 - 下次啟動會檢查目前螢幕有效工作區域，將視窗尺寸與位置夾限於可見範圍內；若無位置紀錄則置中顯示。
 - 視窗最小尺寸為 960 × 640 DIP，預設大小為 1280 × 820。
 - 關閉有未儲存變更的分頁或視窗時，會出現「儲存／捨棄／取消」對話框；若有多份未儲存文件，結束時會逐一詢問。

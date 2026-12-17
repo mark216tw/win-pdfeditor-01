@@ -13,7 +13,8 @@
 
 | 資料 | 位置 | 用途 |
 | --- | --- | --- |
-| 使用者設定 | `%AppData%\Com.Mark.SimplePdfEditor\settings.json` | 視窗位置／大小／最大化狀態、顯示模式、主題色彩、側邊欄狀態、OCR 辨識語言、最近開啟檔案清單 |
+| 使用者設定 | `%AppData%\Com.Mark.SimplePdfEditor\settings.json` | 視窗位置／大小／最大化狀態、顯示模式、主題色彩、側邊欄狀態、OCR 辨識語言、記憶瀏覽狀態、最近開啟檔案清單 |
+| 瀏覽狀態 | `%AppData%\Com.Mark.SimplePdfEditor\browsing-session.json` | 僅於啟用「記憶瀏覽狀態」時寫入，保存頁籤清單、閱讀位置、縮放、檢視模式與標註內容；停用後自動清除 |
 | 暫存檔 | 儲存目標所在資料夾的 `.<檔名>.<GUID>.tmp`（或合併時的 `.merge.<GUID>.tmp`）、系統暫存目錄中的匯出／列印暫存檔 | 儲存、合併、匯出圖片或列印時先寫入暫存檔，完成或失敗後會嘗試刪除；啟動時清理過期暫存目錄 |
 | 可編輯標註 | 儲存後的 PDF 檔內的 `/SimplePdfEditorAnnotations` 中繼資料（舊版相容旁檔 `.annotations.json`） | 僅於啟用「保留可編輯標註」時寫入，用於重新開啟後還原標註；不包含密碼 |
 | `.pdf` 檔案關聯 | `HKCU\Software\Classes\...`、`HKCU\Software\RegisteredApplications`、`HKCU\Software\Com.Mark.SimplePdfEditor\Capabilities` | 僅於您主動在設定對話框註冊檔案關聯時寫入，可隨時解除 |

@@ -274,6 +274,9 @@
   <data name="ThumbnailMenuDelete" xml:space="preserve"><value>刪除選取頁面</value></data>
   <data name="SettingsPreserveEditableLabel" xml:space="preserve"><value>儲存時保留可編輯標註</value></data>
   <data name="SettingsPreserveEditableDescription" xml:space="preserve"><value>開啟時會另外儲存一份 .annotations.json 旁檔，重新開啟 PDF 後仍可選取、移動與修改標註。關閉時會將標註扁平化寫入 PDF（無法再編輯標註，但只需單一檔案）。</value></data>
+  <data name="SettingsBrowsingHeader" xml:space="preserve"><value>瀏覽狀態</value></data>
+  <data name="SettingsRememberBrowsingLabel" xml:space="preserve"><value>記憶瀏覽狀態</value></data>
+  <data name="SettingsRememberBrowsingDescription" xml:space="preserve"><value>啟用後會自動記憶所有頁籤、閱讀進度與標註內容；關閉程式時不會詢問是否儲存，下次啟動時自動載入上次的瀏覽狀態。</value></data>
 
   <!-- 密碼保護 PDF、標註複製貼上、文字選取與分享提示 -->
   <data name="DialogPasswordTitle" xml:space="preserve"><value>需要密碼</value></data>
