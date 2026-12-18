@@ -3,7 +3,6 @@ using Com.Mark.SimplePdfEditor.Models;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
@@ -494,62 +493,4 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void PageOverlayCanvas_RightTapped(object sender, RightTappedRoutedEventArgs e)
-    {
-        if (sender is not Canvas { Tag: PageViewHost host } canvas)
-        {
-            return;
-        }
-
-        if (!_viewModel.IsSelectTextMode && !(HasDirectTextSelection && _directTextSelectionPageIndex == host.PageIndex))
-        {
-            return;
-        }
-
-        e.Handled = true;
-        var flyout = new MenuFlyout();
-
-        var copyItem = new MenuFlyoutItem
-        {
-            Text = _resourceService.GetString("TextSelectionMenuCopy"),
-            Icon = new SymbolIcon(Symbol.Copy),
-            IsEnabled = HasDirectTextSelection
-        };
-        copyItem.Click += (_, _) => CopyDirectSelectedText();
-        flyout.Items.Add(copyItem);
-
-        var selectAllItem = new MenuFlyoutItem
-        {
-            Text = _resourceService.GetString("TextSelectionMenuSelectAll"),
-            Icon = new SymbolIcon(Symbol.SelectAll),
-            IsEnabled = !host.Model.IsBlankPage
-        };
-        selectAllItem.Click += async (_, _) =>
-        {
-            if (_viewModel.ActiveDocument is not null)
-            {
-                _viewModel.ActiveDocument.SelectedPageIndex = host.PageIndex;
-            }
-
-            await SelectAllTextOnCurrentPageAsync();
-        };
-        flyout.Items.Add(selectAllItem);
-
-        if (HasDirectTextSelection)
-        {
-            flyout.Items.Add(new MenuFlyoutSeparator());
-            var clearItem = new MenuFlyoutItem
-            {
-                Text = _resourceService.GetString("TextSelectionMenuClear"),
-                Icon = new SymbolIcon(Symbol.ClearSelection)
-            };
-            clearItem.Click += (_, _) => ClearDirectTextSelection();
-            flyout.Items.Add(clearItem);
-        }
-
-        flyout.ShowAt(canvas, new FlyoutShowOptions
-        {
-            Position = e.GetPosition(canvas)
-        });
-    }
 }

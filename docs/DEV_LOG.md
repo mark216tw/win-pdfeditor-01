@@ -4,6 +4,39 @@
 
 ---
 
+## 2026-12-18 - v1.18.0（新增瀏覽頁面滑鼠右鍵選單）
+
+### 目標
+在瀏覽頁面時提供滑鼠右鍵選單：標準檢視的「瀏覽」模式可於頁面內容按右鍵操作該頁；頁面瀏覽模式可於頁面縮圖按右鍵操作該頁，同時保留既有標註選單與文字選取選單的優先順序。
+
+### 變更
+- `Views/MainWindow.PageContextMenu.cs`：新增頁面右鍵選單 partial class，集中處理頁面重疊層與頁面瀏覽縮圖的右鍵事件、選單建構、目標頁面鎖定與動作分派；原本位於 `MainWindow.TextSelection.cs` 的 `PageOverlayCanvas_RightTapped` 移至本檔。
+- `Views/MainWindow.xaml`：頁面瀏覽模式頁面項目（`DataTemplate` 的 `Border`）加入 `RightTapped="PageBrowserItem_RightTapped"`。
+- `ViewModels/MainViewModel.cs`：新增可接收指定頁面的 `ExportPageAsync`、`RenderPrintPagesAsync(IReadOnlyList<PdfPageModel>)` 與 `PrintAsync(IReadOnlyList<PdfPageModel>, bool)`，原本以目前選取頁面為準的方法改為呼叫共用實作。
+- `Views/MainWindow.FileOperations.cs`、`Views/MainWindow.Search.cs`、`Views/MainWindow.PageAndSettings.cs`：抽出可指定頁面的匯出 PDF、列印、複製頁面文字與符合寬度方法，供右鍵選單與原有按鈕共用。
+- `Strings/zh-Hant/Resources.resw`：新增頁面右鍵選單字串（開啟此頁、複製本頁文字、全選本頁文字、縮放、旋轉、匯出與列印）。
+- `README.md`、`CHANGELOG.md`、`RELEASE_NOTES.md`、`docs/USER_GUIDE.md`、`docs/ARCHITECTURE.md`、`docs/DESIGN.md`、`docs/DEV_LOG.md`：更新功能說明、操作流程、檔案結構與開發紀錄。
+- `Directory.Build.props`：版本由 `1.17.0` 更新為 `1.18.0`（`AssemblyVersion`／`FileVersion` 同步為 `1.18.0.0`）。
+
+### 問題與解法
+- 頁面瀏覽模式的 `GridView` 層級 `RightTapped` 在實際右鍵縮圖時未取得事件，選單未出現 → 將事件改掛在頁面項目 `DataTemplate` 的 `Border`（沿用既有 `PageBrowserItem_DoubleTapped` 模式），於 `PageBrowserItem_RightTapped` 取得對應頁面後顯示選單。
+- 右鍵非目前頁面時若直接設定 `SelectedPageIndex` 會觸發自動捲動，畫面跳到該頁頂端 → 新增目標頁面啟用方法，在設定目前頁面時抑制 `ScrollToPage`，只更新選取頁面與縮圖選取狀態。
+- 匯出、列印與複製文字若依賴可變動的目前選取頁面，對話框開啟期間可能作用到錯誤頁面 → 先擷取右鍵目標頁面，再以指定頁面模型呼叫共用匯出／列印／複製方法，並在執行前重新驗證文件與頁面索引。
+- 為避免頁面選單覆蓋既有操作，`PageOverlayCanvas_RightTapped` 先判斷標註元素是否已處理事件，再依序分流文字選取選單、頁面選單；非瀏覽／非選取文字模式維持原行為。
+
+### 驗證
+- `dotnet build SimplePdfEditor.sln -c Debug -p:Platform=x64` 成功（0 警告、0 錯誤）；`dotnet test SimplePdfEditor.sln -c Debug -p:Platform=x64` 全部 141 項通過。
+- 以三頁測試 PDF 啟動 Debug 建置，透過 UI Automation 驗證：
+  - 標準檢視瀏覽模式於第 1 頁按右鍵顯示完整頁面選單，頁碼維持 `1 / 3`；「放大」使縮放由 100% 變為 115%，「實際大小 (100%)」回到 100%，「縮小」五次後為 25%。
+  - 縮小後於第 2 頁按右鍵，頁碼由 `1 / 3` 更新為 `2 / 3` 且顯示頁面選單，未跳回第 1 頁。
+  - 切換「選取文字」模式後按右鍵僅顯示文字選取選單（複製選取文字／全選本頁文字）。
+  - 頁面瀏覽模式於第 2 頁縮圖按右鍵顯示開啟此頁、複製文字、旋轉、匯出與列印選單（不含縮放）；執行「開啟此頁」後回到標準檢視且頁碼為 `2 / 3`。
+
+### 待辦
+- 右鍵選單的匯出 PDF 與列印流程僅驗證選單與目標頁面切換，實際檔案對話框與列印預覽未在自動化流程完整執行；ARM64 未實測。
+
+---
+
 ## 2026-12-18 - v1.17.0（新增匯出 TXT／Markdown／HTML 文字檔）
 
 ### 目標

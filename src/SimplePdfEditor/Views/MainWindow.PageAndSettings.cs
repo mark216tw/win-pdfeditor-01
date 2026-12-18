@@ -1001,7 +1001,9 @@ public sealed partial class MainWindow : Window
 
     private void ResetZoom_Click(object sender, RoutedEventArgs e) => _viewModel.ResetZoom();
 
-    private void FitToWindow_Click(object sender, RoutedEventArgs e)
+    private void FitToWindow_Click(object sender, RoutedEventArgs e) => ApplyFitToWidth();
+
+    private void ApplyFitToWidth()
     {
         var doc = _viewModel.ActiveDocument;
         if (doc is null || doc.Pages.Count == 0)

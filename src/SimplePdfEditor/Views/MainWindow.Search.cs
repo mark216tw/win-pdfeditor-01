@@ -387,6 +387,11 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        await CopyPageTextAsync(page);
+    }
+
+    private async Task CopyPageTextAsync(PdfPageModel page)
+    {
         try
         {
             var text = await _pdfTextService.GetPageTextAsync(page);

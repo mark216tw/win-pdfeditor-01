@@ -656,6 +656,13 @@ public sealed partial class MainViewModel : ObservableObject
         var pages = allPages
             ? document.GetPageModels()
             : document.SelectedPage is not null ? [document.SelectedPage.Model] : [];
+        return await RenderPrintPagesAsync(pages, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<byte[]>?> RenderPrintPagesAsync(
+        IReadOnlyList<PdfPageModel> pages,
+        CancellationToken cancellationToken = default)
+    {
         if (pages.Count == 0)
         {
             return null;
@@ -689,6 +696,14 @@ public sealed partial class MainViewModel : ObservableObject
         var pages = allPages
             ? document.GetPageModels()
             : document.SelectedPage is not null ? [document.SelectedPage.Model] : [];
+        return await PrintAsync(pages, allPages, cancellationToken);
+    }
+
+    public async Task<bool> PrintAsync(
+        IReadOnlyList<PdfPageModel> pages,
+        bool allPages,
+        CancellationToken cancellationToken = default)
+    {
         if (pages.Count == 0)
         {
             return false;
@@ -741,7 +756,21 @@ public sealed partial class MainViewModel : ObservableObject
 
     public async Task<bool> ExportCurrentPageAsync(string outputPath, CancellationToken cancellationToken = default)
     {
-        if (ActiveDocument?.SelectedPage is null)
+        var page = ActiveDocument?.SelectedPage?.Model;
+        if (page is null)
+        {
+            return false;
+        }
+
+        return await ExportPageAsync(page, outputPath, cancellationToken);
+    }
+
+    public async Task<bool> ExportPageAsync(
+        PdfPageModel page,
+        string outputPath,
+        CancellationToken cancellationToken = default)
+    {
+        if (page is null || string.IsNullOrWhiteSpace(outputPath))
         {
             return false;
         }
@@ -750,7 +779,7 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             await _pdfEditService.ExportSinglePageAsync(
-                ActiveDocument.SelectedPage.Model,
+                page,
                 outputPath,
                 cancellationToken);
             ShowInfo(_resourceService.GetString("StatusExported"));

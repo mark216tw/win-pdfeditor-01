@@ -301,16 +301,28 @@ public sealed partial class MainWindow : Window
 
     private async void ExportCurrentPage_Click(object sender, RoutedEventArgs e)
     {
-        if (_viewModel.ActiveDocument?.SelectedPage is null)
+        var doc = _viewModel.ActiveDocument;
+        if (doc?.SelectedPage is null)
         {
             return;
         }
 
-        var defaultName = $"{System.IO.Path.GetFileNameWithoutExtension(_viewModel.ActiveDocument.FileName)}_P{_viewModel.ActiveDocument.CurrentPageNumber}.pdf";
+        await ExportPageAsPdfAsync(doc, doc.SelectedPageIndex);
+    }
+
+    private async Task ExportPageAsPdfAsync(DocumentTabViewModel doc, int pageIndex)
+    {
+        if (!ReferenceEquals(_viewModel.ActiveDocument, doc) || pageIndex < 0 || pageIndex >= doc.Pages.Count)
+        {
+            return;
+        }
+
+        var page = doc.Pages[pageIndex].Model;
+        var defaultName = $"{System.IO.Path.GetFileNameWithoutExtension(doc.FileName)}_P{pageIndex + 1}.pdf";
         var outputPath = await _dialogService.PickSavePdfFileAsync(defaultName);
         if (!string.IsNullOrEmpty(outputPath))
         {
-            await _viewModel.ExportCurrentPageAsync(outputPath);
+            await _viewModel.ExportPageAsync(page, outputPath);
         }
     }
 
@@ -366,7 +378,33 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        var pageImages = await _viewModel.RenderPrintPagesAsync(allPages);
+        var pages = allPages
+            ? doc.GetPageModels()
+            : doc.SelectedPage is not null ? [doc.SelectedPage.Model] : [];
+        await PrintPagesNativeAsync(doc, pages, allPages);
+    }
+
+    private async Task PrintPageNativeAsync(DocumentTabViewModel doc, int pageIndex)
+    {
+        if (!ReferenceEquals(_viewModel.ActiveDocument, doc) || pageIndex < 0 || pageIndex >= doc.Pages.Count)
+        {
+            return;
+        }
+
+        await PrintPagesNativeAsync(doc, [doc.Pages[pageIndex].Model], allPages: false);
+    }
+
+    private async Task PrintPagesNativeAsync(
+        DocumentTabViewModel doc,
+        IReadOnlyList<PdfPageModel> pages,
+        bool allPages)
+    {
+        if (pages.Count == 0)
+        {
+            return;
+        }
+
+        var pageImages = await _viewModel.RenderPrintPagesAsync(pages);
         if (pageImages is null || pageImages.Count == 0)
         {
             return;
@@ -380,7 +418,7 @@ public sealed partial class MainWindow : Window
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "原生列印介面啟動失敗，改以系統預設列印處理。");
-            await _viewModel.PrintAsync(allPages);
+            await _viewModel.PrintAsync(pages, allPages);
         }
     }
 

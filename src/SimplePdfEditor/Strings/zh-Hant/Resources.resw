@@ -358,4 +358,17 @@
   <data name="StatusExportedText" xml:space="preserve"><value>已匯出文字檔</value></data>
   <data name="InfoExportTextEmpty" xml:space="preserve"><value>所選頁面沒有可匯出的文字（可能是掃描影像），請先使用 OCR 文字辨識功能。</value></data>
   <data name="ErrorExportTextFailed" xml:space="preserve"><value>匯出文字檔失敗：{0}</value></data>
+
+  <!-- 頁面右鍵選單 -->
+  <data name="PageContextMenuOpenPage" xml:space="preserve"><value>開啟此頁</value></data>
+  <data name="PageContextMenuCopyText" xml:space="preserve"><value>複製本頁文字</value></data>
+  <data name="PageContextMenuSelectAllText" xml:space="preserve"><value>全選本頁文字</value></data>
+  <data name="PageContextMenuZoomIn" xml:space="preserve"><value>放大</value></data>
+  <data name="PageContextMenuZoomOut" xml:space="preserve"><value>縮小</value></data>
+  <data name="PageContextMenuFitWidth" xml:space="preserve"><value>符合寬度</value></data>
+  <data name="PageContextMenuActualSize" xml:space="preserve"><value>實際大小 (100%)</value></data>
+  <data name="PageContextMenuRotateLeft" xml:space="preserve"><value>向左旋轉 90°</value></data>
+  <data name="PageContextMenuRotateRight" xml:space="preserve"><value>向右旋轉 90°</value></data>
+  <data name="PageContextMenuExportPdf" xml:space="preserve"><value>匯出此頁為 PDF...</value></data>
+  <data name="PageContextMenuPrint" xml:space="preserve"><value>列印此頁...</value></data>
 </root>

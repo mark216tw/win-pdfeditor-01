@@ -1,6 +1,6 @@
 # 系統架構與技術文件（ARCHITECTURE）
 
-本文件說明「簡單PDF編輯器（SimplePdfEditor）」的技術架構、分層職責、核心服務、資料流、執行緒模型、建置設定與測試策略。版本對應：v1.17.0。
+本文件說明「簡單PDF編輯器（SimplePdfEditor）」的技術架構、分層職責、核心服務、資料流、執行緒模型、建置設定與測試策略。版本對應：v1.18.0。
 
 ## 1. 系統定位與設計原則
 
@@ -158,6 +158,7 @@ src/SimplePdfEditor/
     MainWindow.PageAndSettings.cs # 頁面管理、設定（含 OCR 語言）、浮水印對話框、主題
     MainWindow.Ocr.cs             # 區域／頁面／整份文件 OCR、進度對話框與結果視窗
     MainWindow.TextExport.cs      # 匯出文字對話框（格式、範圍、頁碼驗證）與選單處理
+    MainWindow.PageContextMenu.cs # 頁面右鍵選單、文字選取選單分派與目標頁面鎖定
   Services/
     IPdfRenderService.cs / PdfiumPdfRenderService.cs / PdfiumLibrary.cs / PdfiumNative.cs / WinRtPdfRenderService.cs
     IPdfTextService.cs / PdfiumTextService.cs / PdfTextService.cs

@@ -911,7 +911,8 @@
                                     HorizontalAlignment="Stretch"
                                     VerticalAlignment="Stretch"
                                     AutomationProperties.Name="{x:Bind PageLabel, Mode=OneWay}"
-                                    DoubleTapped="PageBrowserItem_DoubleTapped">
+                                    DoubleTapped="PageBrowserItem_DoubleTapped"
+                                    RightTapped="PageBrowserItem_RightTapped">
                                     <Grid RowSpacing="6">
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="*" />

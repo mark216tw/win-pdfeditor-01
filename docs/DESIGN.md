@@ -1,6 +1,6 @@
 # 系統設計文件（DESIGN）
 
-本文件說明「簡單PDF編輯器（SimplePdfEditor）」的產品設計、互動流程、資料模型、關鍵演算法與設計取捨。版本對應：v1.17.0。
+本文件說明「簡單PDF編輯器（SimplePdfEditor）」的產品設計、互動流程、資料模型、關鍵演算法與設計取捨。版本對應：v1.18.0。
 
 ## 1. 設計目標與原則
 
@@ -175,6 +175,8 @@ stateDiagram-v2
 - 平移與標註拖曳不衝突：標註元素的 `PointerPressed` 會設定 `e.Handled = true`；`PageViewportHost` 僅在未被標註處理時啟動平移。
 - 瀏覽模式 `Shift` + 左鍵拖曳：框選頁面區域（半透明選取框），放開後以 `IPdfTextService.GetTextInRegionAsync` 擷取範圍文字並複製到剪貼簿。
 - 選取文字模式（`S`）：游標顯示 I-Beam，以 `IPdfTextService.GetTextPageAsync` 取得字元版面，經 `PdfTextSelectionHelper` 建構視覺行／多欄區段後提供拖曳逐字選取、雙擊選字、`Ctrl+A` 全選、`Esc` 取消及 `Ctrl+C`／右鍵複製；反白保留於頁面上。
+- 右鍵選單優先順序：標註元素自身的 `RightTapped` 先處理並設定 `Handled`；頁面重疊層的 `RightTapped` 在「選取文字」模式或已有文字選取時顯示文字選取選單，否則僅於「瀏覽」模式顯示頁面選單。頁面選單以被點擊的頁面索引為操作對象，更新目前頁面時抑制自動捲動，並在動作執行前重新驗證文件與頁面索引。選單包含複製本頁文字、全選本頁文字、縮放、旋轉、匯出單頁 PDF 與列印本頁。
+- 頁面瀏覽模式：頁面縮圖項目（`PageBrowserItem_RightTapped`）按右鍵時先選取該頁，再顯示包含「開啟此頁」、複製文字、旋轉、匯出與列印的選單；不顯示縮放項目（縮圖縮放由頁面瀏覽模式狀態列控制）。
 - 選取標註時：`Ctrl+C`／`Ctrl+V` 複製貼上標註（貼上位於目前頁面並自動選取），方向鍵微調位置（`Shift` 加速）。
 
 ### 5.2 拖曳繪製（Ink／Rectangle／Ellipse／Highlight／Whiteout／Mosaic）
@@ -387,7 +389,7 @@ stateDiagram-v2
 | `Watermark` | 依 `ColorHex`、`Opacity`、`RotationDegrees`、`IsBold`、位置或平鋪配置繪製 `TextBlock`（單一位置或整頁平鋪群組）。 |
 | `Text` | `Border`（淡強調背景 + 色框）+ `TextBlock`（自動換行、固定行高、垂直置中）。 |
 
-- 標註元素若為可編輯種類，會掛載 `PointerPressed`（選取 + 開始移動）、`DoubleTapped`（文字／圖片／浮水印編輯）、`RightTapped`（右鍵選單）。
+- 標註元素若為可編輯種類，會掛載 `PointerPressed`（選取 + 開始移動）、`DoubleTapped`（文字／圖片／浮水印編輯）、`RightTapped`（右鍵選單）；頁面重疊層與頁面瀏覽縮圖項目的 `RightTapped` 則統一由 `MainWindow.PageContextMenu.cs` 分派頁面選單與文字選取選單。
 - 選取的標註會額外繪製虛線外框（`_editSelectionFrame`）與四個角落控制點。
 - 縮圖側邊欄與頁面瀏覽模式渲染策略：頁面瀏覽縮圖縮放（50%～250%）由 `PageBrowserZoomHelper` 計算尺寸與渲染寬度分桶，放大時自動補渲染清晰縮圖，且不影響標準檢視倍率。
 
