@@ -18,6 +18,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly IPdfTextService _pdfTextService;
     private readonly IAnnotationStore _annotationStore;
     private readonly IPageExportService _pageExportService;
+    private readonly IDocumentTextExportService? _documentTextExportService;
     private readonly IPdfPasswordStore? _passwordStore;
     private readonly IBrowsingSessionService? _browsingSessionService;
     private readonly AppOptions _options;
@@ -35,7 +36,8 @@ public sealed partial class MainViewModel : ObservableObject
         IOptions<AppOptions> options,
         ILogger<MainViewModel> logger,
         IPdfPasswordStore? passwordStore = null,
-        IBrowsingSessionService? browsingSessionService = null)
+        IBrowsingSessionService? browsingSessionService = null,
+        IDocumentTextExportService? documentTextExportService = null)
     {
         _pdfEditService = pdfEditService;
         _pdfRenderService = pdfRenderService;
@@ -45,6 +47,7 @@ public sealed partial class MainViewModel : ObservableObject
         _pdfTextService = pdfTextService;
         _annotationStore = annotationStore;
         _pageExportService = pageExportService;
+        _documentTextExportService = documentTextExportService;
         _passwordStore = passwordStore;
         _browsingSessionService = browsingSessionService;
         _options = options.Value;
@@ -574,6 +577,64 @@ public sealed partial class MainViewModel : ObservableObject
         {
             _logger.LogError(ex, "匯出頁面圖片失敗：{OutputPath}", outputPath);
             ShowError(_resourceService.Format("ErrorExportImageFailed", ex.Message));
+            return false;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task<bool> ExportDocumentTextAsync(
+        TextExportFormat format,
+        IReadOnlyList<int> pageIndices,
+        Func<TextExportFormat, Task<string?>> pickOutputPathAsync,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(pageIndices);
+        ArgumentNullException.ThrowIfNull(pickOutputPathAsync);
+
+        var document = ActiveDocument;
+        if (document is null || _documentTextExportService is null || pageIndices.Count == 0)
+        {
+            return false;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var prepared = await _documentTextExportService.PrepareAsync(
+                document.GetPageModels(),
+                pageIndices,
+                Path.GetFileNameWithoutExtension(document.FileName),
+                format,
+                cancellationToken);
+            if (!prepared.HasText)
+            {
+                ShowInfo(_resourceService.GetString("InfoExportTextEmpty"));
+                return false;
+            }
+
+            IsBusy = false;
+            var outputPath = await pickOutputPathAsync(format);
+            if (string.IsNullOrWhiteSpace(outputPath))
+            {
+                return false;
+            }
+
+            IsBusy = true;
+            await _documentTextExportService.WriteAsync(prepared, outputPath, cancellationToken);
+            ShowInfo(_resourceService.GetString("StatusExportedText"));
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "匯出文字檔失敗：{Format}", format);
+            ShowError(_resourceService.Format("ErrorExportTextFailed", ex.Message));
             return false;
         }
         finally

@@ -1,12 +1,12 @@
 # 系統架構與技術文件（ARCHITECTURE）
 
-本文件說明「簡單PDF編輯器（SimplePdfEditor）」的技術架構、分層職責、核心服務、資料流、執行緒模型、建置設定與測試策略。版本對應：v1.15.0。
+本文件說明「簡單PDF編輯器（SimplePdfEditor）」的技術架構、分層職責、核心服務、資料流、執行緒模型、建置設定與測試策略。版本對應：v1.17.0。
 
 ## 1. 系統定位與設計原則
 
 - **平台**：Windows 11（Build 22000 以上）、x64 與 ARM64，WinUI 3 未封裝桌面模式。
 - **離線優先**：所有 PDF 解析、渲染、編輯與匯出皆於本機完成，無網路功能與遙測。
-- **服務抽象**：渲染（`IPdfRenderService`）、編輯（`IPdfEditService`）、馬賽克（`IPageMosaicService`）、文字擷取搜尋（`IPdfTextService`）、離線 OCR（`IOcrEngine`／`IPdfOcrService`）、可編輯標註（`IAnnotationStore`）、頁面匯出／列印（`IPageExportService`）、密碼暫存（`IPdfPasswordStore`）、對話框（`IDialogService`）、設定（`ISettingsService`）、檔案關聯（`IFileAssociationService`）與資源（`IResourceService`）皆以介面隔離，便於測試與未來替換實作。
+- **服務抽象**：渲染（`IPdfRenderService`）、編輯（`IPdfEditService`）、馬賽克（`IPageMosaicService`）、文字擷取搜尋（`IPdfTextService`）、離線 OCR（`IOcrEngine`／`IPdfOcrService`）、可編輯標註（`IAnnotationStore`）、頁面匯出／列印（`IPageExportService`）、文件文字匯出（`IDocumentTextExportService`）、密碼暫存（`IPdfPasswordStore`）、對話框（`IDialogService`）、設定（`ISettingsService`）、檔案關聯（`IFileAssociationService`）與資源（`IResourceService`）皆以介面隔離，便於測試與未來替換實作。
 - **原生渲染優先、內建降級**：優先使用原生 PDFium（`PdfiumPdfRenderService`／`PdfiumTextService`，套件 `bblanchon.PDFium.Win32`）取得 BGRA 像素與原生文字層；若無法載入原生 DLL 或開檔失敗，自動降級為 Windows 11 內建 `Windows.Data.Pdf`（`WinRtPdfRenderService`）與 PdfPig（`PdfTextService`）。PDF 結構操作與寫入使用 MIT 授權的 PDFsharp 6.2.4。
 - **非破壞性編輯模型**：開啟文件時僅建立頁面模型與標註模型；儲存時可選擇保留可編輯標註（標註以 gzip JSON 內嵌於 PDF Catalog，並相容舊版 `.annotations.json` 旁檔）或扁平化將標註繪製寫入 PDF 頁面內容。
 - **集中式套件管理**：套件版本統一宣告於 `Directory.Packages.props`，共用編譯設定集中於 `Directory.Build.props`。
@@ -157,6 +157,7 @@ src/SimplePdfEditor/
     MainWindow.FileOperations.cs  # 開檔、儲存、列印、密碼提示、檔案關聯
     MainWindow.PageAndSettings.cs # 頁面管理、設定（含 OCR 語言）、浮水印對話框、主題
     MainWindow.Ocr.cs             # 區域／頁面／整份文件 OCR、進度對話框與結果視窗
+    MainWindow.TextExport.cs      # 匯出文字對話框（格式、範圍、頁碼驗證）與選單處理
   Services/
     IPdfRenderService.cs / PdfiumPdfRenderService.cs / PdfiumLibrary.cs / PdfiumNative.cs / WinRtPdfRenderService.cs
     IPdfTextService.cs / PdfiumTextService.cs / PdfTextService.cs
@@ -165,6 +166,7 @@ src/SimplePdfEditor/
     IOcrEngine.cs / WindowsOcrEngine.cs / IPdfOcrService.cs / PdfOcrService.cs
     IAnnotationStore.cs / AnnotationStore.cs
     IPageExportService.cs / PageExportService.cs
+    IDocumentTextExportService.cs / DocumentTextExportService.cs
     IPdfPasswordStore.cs / PdfPasswordStore.cs
     IDialogService.cs / WinUiDialogService.cs
     ISettingsService.cs / SettingsService.cs
@@ -180,6 +182,7 @@ src/SimplePdfEditor/
     MosaicRegionHelper.cs / MosaicHelper.cs
     RenderScaleHelper.cs / PageBrowserZoomHelper.cs / ViewportZoomAnchorCalculator.cs
     PdfTextSearchHelper.cs / InteractionStateMachine.cs / WinUiPrintHelper.cs
+    DocumentTextFormatter.cs / PageRangeParser.cs
     OcrImageHelper.cs / OcrTextFormattingHelper.cs
     BitmapHelper.cs
     ThemeManager.cs
@@ -195,8 +198,11 @@ src/SimplePdfEditor/
     AppIcon.ico / AppIcon.png     # 紅色 P 應用程式圖示
 tests/SimplePdfEditor.Tests/
   AnnotationLayoutHelperTests.cs
+  DocumentTextExportServiceTests.cs
+  DocumentTextFormatterTests.cs
   DocumentWorkflowTests.cs
   EditorEnhancementTests.cs
+  PageRangeParserTests.cs
   PdfOcrTests.cs
   PdfTextSelectionTests.cs
 ```
@@ -256,6 +262,7 @@ sequenceDiagram
 | `IAnnotationStore` | `AnnotationStore` | Singleton |
 | `IBrowsingSessionService` | `BrowsingSessionService` | Singleton |
 | `IPageExportService` | `PageExportService` | Singleton |
+| `IDocumentTextExportService` | `DocumentTextExportService` | Singleton |
 | `IDialogService` | `WinUiDialogService` | Transient |
 | `MainViewModel` | `MainViewModel` | Singleton |
 | `MainWindow` | `MainWindow` | Transient |
@@ -440,13 +447,21 @@ public interface IPageMosaicService
 ### 6.12 `IPdfPasswordStore` / `PdfPasswordStore` 與 `IDialogService` / `WinUiDialogService`
 
 - `PdfPasswordStore`：以 `ConcurrentDictionary`（忽略大小寫）暫存已解鎖檔案密碼；關閉分頁時清除，不寫入磁碟或設定檔。
-- `WinUiDialogService` 提供 `PromptPdfPasswordAsync` 密碼輸入對話框（使用 `PasswordBox`，區分首次輸入與密碼錯誤提示）等 UI 對話框抽象，避免 ViewModel 直接建立控制項。
+- `WinUiDialogService` 提供 `PromptPdfPasswordAsync` 密碼輸入對話框（使用 `PasswordBox`，區分首次輸入與密碼錯誤提示）與 `PickSaveTextExportFileAsync`（依 `TextExportFormat` 提供 `.txt`／`.md`／`.html` 儲存對話框）等 UI 抽象，避免 ViewModel 直接建立控制項。
 
 ### 6.13 其他服務
 
 - `PdfiumNative`：PDFium 函式 P/Invoke 宣告與結構定義；`PdfiumLibrary` 負責原生函式庫解析、初始化與文件快取。
 - `WindowsFontResolver`：執行緒安全鎖保護，依序解析系統字型（無襯線中文字型優先），支援粗體模擬。
 - `WinUiPrintHelper`：以 `PrintManagerInterop` 取得視窗 `PrintManager`，將頁面影像包成 `UIElement` 交由 `PrintDocument` 列印，並開啟 `ShowPrintUIForWindowAsync`。
+
+### 6.14 `IDocumentTextExportService` / `DocumentTextExportService`
+
+- `PrepareAsync`：接受目前文件頁面清單、選取的 0-based 頁面索引、文件標題與 `TextExportFormat`，依頁序排序並去除重複索引；逐頁呼叫 `IPdfTextService.GetPageTextAsync` 擷取 PDF 文字層，略過空白頁與無文字頁面，再以 `DocumentTextFormatter` 產生內容。回傳 `PreparedTextExport`（格式、內容、選取頁數、實際匯出頁數與 `HasText`）。
+- `WriteAsync`：僅接受 `HasText` 的內容；TXT 以 UTF-8 含 BOM 寫入，Markdown／HTML 以 UTF-8 無 BOM 寫入，並透過 `File.WriteAllTextAsync` 非同步輸出。沒有文字時不寫檔，由 `MainViewModel` 顯示提示。
+- `DocumentTextFormatter`：純格式化工具。TXT 加上文件標題與 `===== 第 N 頁 =====` 分隔；Markdown 以 `#`／`##` 產生標題、跳脫 Markdown 特殊字元並以兩個空白保留硬換行；HTML 產生完整 HTML5 文件（`lang="zh-Hant"`、UTF-8、內嵌可適應深色模式的 CSS、`white-space: pre-wrap`）並以 `WebUtility.HtmlEncode` 跳脫標題與內容，不引用外部資源。
+- `PageRangeParser`：解析自訂頁碼（支援半形／全形逗號、頓號、分號與連字號區間），驗證頁碼介於 `1..pageCount`、區間不可顛倒，回傳排序且去重的頁碼清單。
+- UI 流程：`MainWindow.TextExport.cs` 顯示格式／範圍對話框並驗證；`MainViewModel.ExportDocumentTextAsync` 先準備內容，確認有文字後才呼叫儲存對話框與寫入，避免沒有文字時建立空檔。
 
 ### 6.9 輔助元件（`Helpers/`）
 
@@ -474,6 +489,8 @@ public interface IPageMosaicService
 | `WinUiPrintHelper` | 以 WinUI 3 `PrintManager`／`PrintDocument` 開啟系統列印介面並輸出頁面影像。 |
 | `OcrImageHelper` | 依 OCR 引擎上限計算渲染寬度、裁切並依頁面旋轉角度轉正 BGRA 影像。 |
 | `OcrTextFormattingHelper` | 正規化 CJK／全形相鄰多餘空白，合併整份文件 OCR 結果並加上頁碼標頭。 |
+| `DocumentTextFormatter` | 將文件標題與各頁文字格式化為 TXT／Markdown／HTML，處理換行、頁碼標題與 Markdown／HTML 跳脫。 |
+| `PageRangeParser` | 解析與驗證自訂頁碼範圍（單頁、區間、混合清單），回傳排序去重後的頁碼。 |
 
 ## 7. 狀態管理與資料流
 
@@ -558,6 +575,9 @@ dotnet publish src/SimplePdfEditor/SimplePdfEditor.csproj -c Release -r win-arm6
 | `PageBrowserZoomTests.cs` | 頁面瀏覽縮放夾限、縮圖尺寸與渲染寬度分桶、縮放錨點計算。 |
 | `ArchitectureOptimizationTests.cs` | 互動狀態機、渲染縮放與結構重構後的核心邏輯測試。 |
 | `PdfOcrTests.cs` | OCR 文字正規化、影像裁切與旋轉、`PdfOcrService` 區域／整頁流程、`InteractionStateMachine` OCR 狀態轉換。 |
+| `PageRangeParserTests.cs` | 自訂頁碼範圍解析：單頁、區間、混合清單、全形分隔符、重複排序，以及空白、顛倒區間、超界與非數字等無效輸入。 |
+| `DocumentTextFormatterTests.cs` | TXT／Markdown／HTML 格式化：標題與實際頁碼、換行保留、空白頁略過、Markdown 跳脫與硬換行、HTML 跳脫與完整文件結構。 |
+| `DocumentTextExportServiceTests.cs` | 選取頁面排序與實際頁碼、空白頁與無文字處理、預設標題、UTF-8 BOM 規則與無內容不寫檔。 |
 
 執行：`dotnet test SimplePdfEditor.sln -c Debug -p:Platform=x64`。
 

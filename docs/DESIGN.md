@@ -1,6 +1,6 @@
 # 系統設計文件（DESIGN）
 
-本文件說明「簡單PDF編輯器（SimplePdfEditor）」的產品設計、互動流程、資料模型、關鍵演算法與設計取捨。版本對應：v1.15.0。
+本文件說明「簡單PDF編輯器（SimplePdfEditor）」的產品設計、互動流程、資料模型、關鍵演算法與設計取捨。版本對應：v1.17.0。
 
 ## 1. 設計目標與原則
 
@@ -39,6 +39,7 @@ flowchart LR
 
 - **合併**：選取至少兩個 PDF → 選擇輸出檔 → `MergeFilesAsync` 依序匯入所有頁面 → 清除輸出檔渲染快取 → 自動開啟合併結果。
 - **匯出單頁**：以目前頁面的 `PdfPageModel` 呼叫 `ExportSinglePageAsync`，保留該頁旋轉與標註，輸出新 PDF。
+- **匯出文字**：檔案 → 匯出文字... → 對話框選擇格式（TXT／Markdown／HTML）與範圍（全部頁面／目前頁面／自訂頁碼）→ 先以 `IDocumentTextExportService.PrepareAsync` 擷取所選頁面的 PDF 文字層並產生內容；若完全沒有文字，直接提示先使用 OCR 且不開啟儲存對話框；有內容才呼叫儲存對話框並寫入檔案。
 
 ### 2.3 檔案關聯
 
@@ -458,7 +459,14 @@ stateDiagram-v2
 - 成功 `Save` 後關閉輸出文件與來源文件，再 `File.Move(tempPath, outputPath, overwrite: true)`。
 - 任何例外：記錄錯誤、嘗試刪除暫存檔（忽略清理失敗）並重新拋出；最後區塊保證釋放所有來源文件。
 
-### 10.3 儲存後狀態
+### 10.3 文字匯出
+
+- **範圍**：全部頁面、目前頁面或自訂頁碼（`PageRangeParser` 支援逗號／頓號／分號與 `a-b` 區間）；索引會排序、去重並轉為 0-based，重複頁面只輸出一次。
+- **頁面處理**：依目前文件頁序逐頁呼叫 `IPdfTextService.GetPageTextAsync`，空白頁與無文字頁面略過；頁碼標題使用實際文件頁碼（例如只匯出第 5 頁時標題為「第 5 頁」）。
+- **格式**：TXT 以文件標題與 `===== 第 N 頁 =====` 分隔，UTF-8 含 BOM；Markdown 以 `#`／`##` 標題、跳脫特殊字元並以行尾兩個空白保留換行，UTF-8 無 BOM；HTML 為完整 HTML5（`lang="zh-Hant"`、UTF-8、內嵌深色模式 CSS、`white-space: pre-wrap`），標題與內容皆經 HTML 跳脫，UTF-8 無 BOM。
+- **無文字層**：若所選頁面都沒有文字（例如掃描影像 PDF），`PrepareAsync` 回傳 `HasText = false`，流程不呼叫儲存對話框、不寫入空檔，僅顯示提示訊息。
+
+### 10.4 儲存後狀態
 
 `MainViewModel.SaveDocumentAsync`：
 

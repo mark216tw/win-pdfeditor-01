@@ -732,6 +732,7 @@ public sealed partial class MainWindow : Window
         MenuImageItem.IsEnabled = hasDoc;
         MenuExportFlattenedItem.IsEnabled = hasDoc;
         MenuExportImage.IsEnabled = hasDoc;
+        MenuExportTextItem.IsEnabled = hasDoc;
         MenuPrint.IsEnabled = hasDoc;
         MenuPrintCurrentItem.IsEnabled = hasDoc;
         MenuPrintAllItem.IsEnabled = hasDoc;

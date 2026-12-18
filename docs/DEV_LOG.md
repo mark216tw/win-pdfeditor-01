@@ -4,6 +4,38 @@
 
 ---
 
+## 2026-12-18 - v1.17.0（新增匯出 TXT／Markdown／HTML 文字檔）
+
+### 目標
+新增「檔案 → 匯出文字...」，可將目前文件的 PDF 文字層匯出為 TXT、Markdown 或 HTML；每次詢問格式與匯出範圍（全部頁面／目前頁面／自訂頁碼），保留原文與換行，掃描型 PDF 沒有文字層時只提示先執行 OCR、不產生空檔。
+
+### 變更
+- `Models/TextExportFormat.cs`、`Models/TextExportPage.cs`、`Models/PreparedTextExport.cs`：文字匯出格式、頁面文字與準備結果模型。
+- `Helpers/PageRangeParser.cs`：自訂頁碼解析與驗證（逗號／頓號／分號、全形與半形連字號、排序去重）。
+- `Helpers/DocumentTextFormatter.cs`：TXT／Markdown／HTML 格式化、Markdown 跳脫、HTML 跳脫與完整 HTML5 文件（內嵌深色模式 CSS、`white-space: pre-wrap`）。
+- `Services/IDocumentTextExportService.cs`、`Services/DocumentTextExportService.cs`、`App.xaml.cs`：新增文字匯出服務與 DI 註冊；`PrepareAsync` 擷取選取頁面文字層、`WriteAsync` 依格式以 UTF-8（TXT 含 BOM、MD／HTML 無 BOM）寫入。
+- `ViewModels/MainViewModel.cs`：新增 `ExportDocumentTextAsync`，先準備內容，確認有文字後才呼叫儲存對話框與寫入；處理忙碌狀態、成功／無文字／錯誤訊息。
+- `Views/MainWindow.TextExport.cs`、`Views/MainWindow.xaml`、`Views/MainWindow.xaml.cs`：新增匯出文字選單項目、格式與範圍 `ContentDialog`、頁碼驗證與選單啟用狀態。
+- `Services/IDialogService.cs`、`Services/WinUiDialogService.cs`：新增 `PickSaveTextExportFileAsync`，依格式使用 `.txt`／`.md`／`.html` 與對應檔案類型名稱。
+- `Strings/zh-Hant/Resources.resw`：新增匯出文字選單、對話框、格式、範圍提示／錯誤、頁碼標題與狀態訊息。
+- `tests/SimplePdfEditor.Tests/PageRangeParserTests.cs`、`DocumentTextFormatterTests.cs`、`DocumentTextExportServiceTests.cs`：新增頁碼解析、三種格式與服務流程單元測試。
+- `README.md`、`CHANGELOG.md`、`RELEASE_NOTES.md`、`docs/USER_GUIDE.md`、`docs/ARCHITECTURE.md`、`docs/DESIGN.md`、`docs/DEV_LOG.md`：更新功能說明、操作流程與架構文件。
+- `Directory.Build.props`：版本由 `1.16.7` 更新為 `1.17.0`（`AssemblyVersion`／`FileVersion` 同步為 `1.17.0.0`）。
+
+### 問題與解法
+- 若先開啟儲存對話框才擷取文字，沒有文字層時可能留下空白檔或覆蓋既有檔案 → 先以 `PrepareAsync` 擷取並判斷 `HasText`，確認有內容後才呼叫儲存對話框。
+- 匯出僅選取部分頁面時，頁碼標題若重新編號會與原文件不一致 → 以目前頁序索引 + 1 作為實際頁碼標題。
+- Markdown 原文中的 `#`、`-`、`*`、`[...]` 等字元可能被誤判為格式 → 統一以反斜線跳脫，並以行尾兩個空白保留換行；HTML 則以 `WebUtility.HtmlEncode` 跳脫標題與內容，避免標籤注入。
+
+### 驗證
+- `dotnet build SimplePdfEditor.sln -c Debug -p:Platform=x64` 成功（0 警告、0 錯誤）；`dotnet test SimplePdfEditor.sln -c Debug -p:Platform=x64` 全部 141 項通過。
+- 以三頁中文／英文測試 PDF 啟動 Debug 建置，透過 UI Automation 驗證「檔案 → 匯出文字...」對話框、格式下拉（純文字／Markdown／HTML）、自訂頁碼範圍、無效範圍留在對話框並顯示錯誤，以及實際匯出 TXT（UTF-8 含 BOM、實際頁碼分段、中文內容正確）。
+
+### 待辦
+- Markdown／HTML 的 UI 儲存流程與掃描 PDF 無文字層提示尚待實機確認；ARM64 未實測。
+
+---
+
 ## 2026-12-18 - v1.16.7（修正偏好設定對話框未置中與右側文字截斷）
 
 ### 目標

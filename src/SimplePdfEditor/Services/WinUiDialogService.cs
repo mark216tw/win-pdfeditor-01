@@ -1,3 +1,4 @@
+using Com.Mark.SimplePdfEditor.Models;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Storage.Pickers;
@@ -78,6 +79,26 @@ public sealed class WinUiDialogService : IDialogService
             SuggestedFileName = Path.GetFileNameWithoutExtension(suggestedFileName)
         };
         picker.FileTypeChoices.Add(_resourceService.GetString("FileTypeText"), [".txt"]);
+        InitializeWithWindow.Initialize(picker, _windowHandle);
+        var file = await picker.PickSaveFileAsync();
+        return file?.Path;
+    }
+
+    public async Task<string?> PickSaveTextExportFileAsync(string suggestedFileName, TextExportFormat format)
+    {
+        var (extension, fileTypeKey) = format switch
+        {
+            TextExportFormat.Markdown => (".md", "FileTypeMarkdown"),
+            TextExportFormat.Html => (".html", "FileTypeHtml"),
+            _ => (".txt", "FileTypeText")
+        };
+
+        var picker = new FileSavePicker
+        {
+            SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+            SuggestedFileName = Path.GetFileNameWithoutExtension(suggestedFileName)
+        };
+        picker.FileTypeChoices.Add(_resourceService.GetString(fileTypeKey), [extension]);
         InitializeWithWindow.Initialize(picker, _windowHandle);
         var file = await picker.PickSaveFileAsync();
         return file?.Path;

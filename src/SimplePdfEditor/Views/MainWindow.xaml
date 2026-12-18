@@ -48,6 +48,7 @@
                     <MenuFlyoutItem x:Name="MenuExportPngItem" x:Uid="MenuFileExportPng" Click="ExportCurrentPagePng_Click" />
                     <MenuFlyoutItem x:Name="MenuExportJpgItem" x:Uid="MenuFileExportJpg" Click="ExportCurrentPageJpg_Click" />
                 </MenuFlyoutSubItem>
+                <MenuFlyoutItem x:Name="MenuExportTextItem" x:Uid="MenuFileExportText" Click="ExportText_Click" />
                 <MenuFlyoutSeparator />
                 <MenuFlyoutSubItem x:Name="MenuPrint" x:Uid="MenuFilePrint">
                     <MenuFlyoutItem x:Name="MenuPrintCurrentItem" x:Uid="MenuFilePrintCurrent" Click="PrintCurrentPage_Click">

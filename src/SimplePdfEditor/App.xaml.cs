@@ -53,6 +53,7 @@ public partial class App : Application
                 services.AddSingleton<IAnnotationStore, AnnotationStore>();
                 services.AddSingleton<IBrowsingSessionService, BrowsingSessionService>();
                 services.AddSingleton<IPageExportService, PageExportService>();
+                services.AddSingleton<IDocumentTextExportService, DocumentTextExportService>();
                 services.AddTransient<IDialogService, WinUiDialogService>();
                 services.AddSingleton<MainViewModel>();
                 services.AddTransient<MainWindow>();
