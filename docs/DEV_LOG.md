@@ -4,6 +4,42 @@
 
 ---
 
+## 2026-12-18 - v1.16.7（修正偏好設定對話框未置中與右側文字截斷）
+
+### 目標
+修正偏好設定對話框偏移、未置中且右側文字被裁切的問題。
+
+### 變更
+- `Views/MainWindow.PageAndSettings.cs`：移除 `ContentDialog.MaxWidth = 720`，改為在對話框資源設定 `dialog.Resources["ContentDialogMaxWidth"] = 700d`。
+- `Directory.Build.props`、`CHANGELOG.md`、`RELEASE_NOTES.md`：版本更新為 `1.16.7`。
+
+### 問題與解法
+- WinUI 3 `ContentDialog` 預設模板的 `BackgroundElement` 以 `{ThemeResource ContentDialogMaxWidth}`（預設 548）限制最大寬度，直接設定 `ContentDialog.MaxWidth` 不會改變模板寬度；內容 `MinWidth = 600` 因此超出對話框右側，造成右側文字被截斷且視覺上看起來未置中 → 改以 `dialog.Resources` 覆寫 `ContentDialogMaxWidth` 為 700 後解決。
+- 以 UI Automation 實測偏好設定對話框：內容左右界約 x=574～1345，對齊視窗中心 x=960，左右對稱且無截斷。
+
+### 待辦
+- 尚待使用者在實際螢幕縮放比例下確認外觀。
+
+---
+
+## 2026-12-18 - v1.16.6（偏好設定排版緊湊化）
+
+### 目標
+減少偏好設定對話框的卡片留白與垂直高度，讓設定項目更緊湊、減少捲動；不改設定項目、文案與儲存行為。
+
+### 變更
+- `Views/MainWindow.PageAndSettings.cs`：偏好設定改為雙欄配置，PDF 檔案關聯卡片橫跨上方、三個操作按鈕同一列；其餘四張卡片分置左右兩欄。設定標籤與控制項改為左右同行排列，下拉選單統一寬度，開關移除內建標題與開關文字並補上 `AutomationProperties.Name`；卡片內距縮為 12、區塊間距縮為 8、卡片內間距縮為 4、區塊標題字級縮為 14。
+- `docs/DESIGN.md`：更新偏好設定對話框版面描述。
+- `Directory.Build.props`、`CHANGELOG.md`、`RELEASE_NOTES.md`：版本更新為 `1.16.6`。
+
+### 問題與解法
+- 原版面以單欄垂直堆疊五張卡片，控制項各自上下排列且卡片內距 16、間距 8～12，造成高度過長而需捲動 → 改以頂部全寬卡片加上下方兩欄配置，並將標籤與控制項並排、縮小間距；僅在偏好設定內覆寫卡片樣式，不動共用 `AppCardBorderStyle`。
+
+### 待辦
+- 尚待實機檢視 100%／125%／150% 縮放與淺色／深色主題下的實際版面。
+
+---
+
 ## 2026-12-18 - v1.16.5（修正選取中文文字反白左側多出一小塊）
 
 ### 目標

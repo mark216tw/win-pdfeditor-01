@@ -1097,10 +1097,57 @@ public sealed partial class MainWindow : Window
 
     private async void Settings_Click(object sender, RoutedEventArgs e)
     {
+        var cardStyle = (Style)Application.Current.Resources["AppCardBorderStyle"];
+        var subtitleStyle = (Style)Application.Current.Resources["AppSubtitleTextStyle"];
+        var bodyStyle = (Style)Application.Current.Resources["AppBodyTextStyle"];
+        var captionStyle = (Style)Application.Current.Resources["AppCaptionTextStyle"];
+
+        Border CreateCard(UIElement child) => new()
+        {
+            Style = cardStyle,
+            Padding = new Thickness(12),
+            Child = child
+        };
+
+        TextBlock CreateHeader(string resourceKey) => new()
+        {
+            Text = _resourceService.GetString(resourceKey),
+            Style = subtitleStyle,
+            FontSize = 14
+        };
+
+        TextBlock CreateLabel(string resourceKey) => new()
+        {
+            Text = _resourceService.GetString(resourceKey),
+            Style = bodyStyle,
+            TextWrapping = TextWrapping.Wrap
+        };
+
+        TextBlock CreateCaption(string resourceKey) => new()
+        {
+            Text = _resourceService.GetString(resourceKey),
+            Style = captionStyle,
+            TextWrapping = TextWrapping.Wrap
+        };
+
+        Grid CreateSettingRow(FrameworkElement label, FrameworkElement control)
+        {
+            var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            label.VerticalAlignment = VerticalAlignment.Center;
+            control.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(control, 1);
+            row.Children.Add(label);
+            row.Children.Add(control);
+            return row;
+        }
+
         var assocStatusText = new TextBlock
         {
-            Style = (Style)Application.Current.Resources["AppBodyTextStyle"],
-            TextWrapping = TextWrapping.Wrap
+            Style = bodyStyle,
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Right
         };
 
         void RefreshAssocStatus()
@@ -1112,10 +1159,12 @@ public sealed partial class MainWindow : Window
 
         RefreshAssocStatus();
 
+        var assocButtonPadding = new Thickness(10, 4, 10, 4);
         var registerBtn = new Button
         {
             Content = _resourceService.GetString("SettingsRegisterAssocButton"),
-            Style = (Style)Application.Current.Resources["AccentButtonStyle"]
+            Style = (Style)Application.Current.Resources["AccentButtonStyle"],
+            Padding = assocButtonPadding
         };
         registerBtn.Click += (_, _) =>
         {
@@ -1125,7 +1174,8 @@ public sealed partial class MainWindow : Window
 
         var unregisterBtn = new Button
         {
-            Content = _resourceService.GetString("SettingsUnregisterAssocButton")
+            Content = _resourceService.GetString("SettingsUnregisterAssocButton"),
+            Padding = assocButtonPadding
         };
         unregisterBtn.Click += (_, _) =>
         {
@@ -1135,37 +1185,25 @@ public sealed partial class MainWindow : Window
 
         var defaultAppsBtn = new Button
         {
-            Content = _resourceService.GetString("SettingsOpenDefaultAppsButton")
+            Content = _resourceService.GetString("SettingsOpenDefaultAppsButton"),
+            Padding = assocButtonPadding
         };
         defaultAppsBtn.Click += (_, _) => _viewModel.OpenWindowsDefaultAppsSettings();
 
         var assocButtonsPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         assocButtonsPanel.Children.Add(registerBtn);
         assocButtonsPanel.Children.Add(unregisterBtn);
+        assocButtonsPanel.Children.Add(defaultAppsBtn);
 
-        var assocCardContent = new StackPanel { Spacing = 8 };
-        assocCardContent.Children.Add(new TextBlock
-        {
-            Text = _resourceService.GetString("SettingsFileAssocHeader"),
-            Style = (Style)Application.Current.Resources["AppSubtitleTextStyle"]
-        });
-        assocCardContent.Children.Add(assocStatusText);
-        assocCardContent.Children.Add(new TextBlock
-        {
-            Text = _resourceService.GetString("SettingsFileAssocDescription"),
-            Style = (Style)Application.Current.Resources["AppCaptionTextStyle"],
-            TextWrapping = TextWrapping.Wrap
-        });
-        assocCardContent.Children.Add(assocButtonsPanel);
-        assocCardContent.Children.Add(defaultAppsBtn);
-
-        var assocCard = new Border
-        {
-            Style = (Style)Application.Current.Resources["AppCardBorderStyle"],
-            Child = assocCardContent
-        };
+        var assocContent = new StackPanel { Spacing = 4 };
+        assocContent.Children.Add(CreateSettingRow(CreateHeader("SettingsFileAssocHeader"), assocStatusText));
+        assocContent.Children.Add(CreateCaption("SettingsFileAssocDescription"));
+        assocContent.Children.Add(assocButtonsPanel);
+        var assocCard = CreateCard(assocContent);
+        Grid.SetColumnSpan(assocCard, 2);
 
         // 顯示模式與十款主題色彩
+        const double ComboWidth = 180;
         var modeItems = new List<(string Key, string Label)>
         {
             ("System", "跟隨系統"),
@@ -1174,18 +1212,20 @@ public sealed partial class MainWindow : Window
         };
         var modeCombo = new ComboBox
         {
-            MinWidth = 200,
+            Width = ComboWidth,
             ItemsSource = modeItems.Select(m => m.Label).ToList(),
             SelectedIndex = Math.Max(0, modeItems.FindIndex(m => string.Equals(m.Key, _viewModel.Settings.ThemeMode, StringComparison.OrdinalIgnoreCase)))
         };
+        AutomationProperties.SetName(modeCombo, _resourceService.GetString("SettingsDisplayModeLabel"));
 
         var themeItems = ThemeManager.Palettes.ToList();
         var themeCombo = new ComboBox
         {
-            MinWidth = 200,
+            Width = ComboWidth,
             ItemsSource = themeItems.Select(t => t.DisplayName).ToList(),
             SelectedIndex = Math.Max(0, themeItems.FindIndex(t => string.Equals(t.Key, _viewModel.Settings.ColorTheme, StringComparison.OrdinalIgnoreCase)))
         };
+        AutomationProperties.SetName(themeCombo, _resourceService.GetString("SettingsColorThemeLabel"));
 
         modeCombo.SelectionChanged += (_, _) =>
         {
@@ -1203,92 +1243,60 @@ public sealed partial class MainWindow : Window
             }
         };
 
-        var appearanceContent = new StackPanel { Spacing = 8 };
-        appearanceContent.Children.Add(new TextBlock
-        {
-            Text = _resourceService.GetString("SettingsAppearanceHeader"),
-            Style = (Style)Application.Current.Resources["AppSubtitleTextStyle"]
-        });
-        appearanceContent.Children.Add(new TextBlock
-        {
-            Text = _resourceService.GetString("SettingsDisplayModeLabel"),
-            Style = (Style)Application.Current.Resources["AppCaptionTextStyle"]
-        });
-        appearanceContent.Children.Add(modeCombo);
-        appearanceContent.Children.Add(new TextBlock
-        {
-            Text = _resourceService.GetString("SettingsColorThemeLabel"),
-            Style = (Style)Application.Current.Resources["AppCaptionTextStyle"]
-        });
-        appearanceContent.Children.Add(themeCombo);
+        var appearanceContent = new StackPanel { Spacing = 4 };
+        appearanceContent.Children.Add(CreateHeader("SettingsAppearanceHeader"));
+        appearanceContent.Children.Add(CreateSettingRow(CreateLabel("SettingsDisplayModeLabel"), modeCombo));
+        appearanceContent.Children.Add(CreateSettingRow(CreateLabel("SettingsColorThemeLabel"), themeCombo));
+        var appearanceCard = CreateCard(appearanceContent);
 
-        var appearanceCard = new Border
-        {
-            Style = (Style)Application.Current.Resources["AppCardBorderStyle"],
-            Child = appearanceContent
-        };
-
+        var preserveLabel = _resourceService.GetString("SettingsPreserveEditableLabel");
         var preserveToggle = new ToggleSwitch
         {
-            Header = _resourceService.GetString("SettingsPreserveEditableLabel"),
-            IsOn = _viewModel.Settings.PreserveEditableAnnotations
+            IsOn = _viewModel.Settings.PreserveEditableAnnotations,
+            MinWidth = 0,
+            OnContent = string.Empty,
+            OffContent = string.Empty
         };
+        AutomationProperties.SetName(preserveToggle, preserveLabel);
         preserveToggle.Toggled += (_, _) =>
         {
             _viewModel.Settings.PreserveEditableAnnotations = preserveToggle.IsOn;
         };
-        var savingContent = new StackPanel { Spacing = 8 };
-        savingContent.Children.Add(preserveToggle);
-        savingContent.Children.Add(new TextBlock
-        {
-            Text = _resourceService.GetString("SettingsPreserveEditableDescription"),
-            Style = (Style)Application.Current.Resources["AppCaptionTextStyle"],
-            TextWrapping = TextWrapping.Wrap
-        });
-        var savingCard = new Border
-        {
-            Style = (Style)Application.Current.Resources["AppCardBorderStyle"],
-            Child = savingContent
-        };
+        var savingContent = new StackPanel { Spacing = 4 };
+        savingContent.Children.Add(CreateSettingRow(CreateLabel("SettingsPreserveEditableLabel"), preserveToggle));
+        savingContent.Children.Add(CreateCaption("SettingsPreserveEditableDescription"));
+        var savingCard = CreateCard(savingContent);
 
+        var rememberLabel = _resourceService.GetString("SettingsRememberBrowsingLabel");
         var rememberToggle = new ToggleSwitch
         {
-            Header = _resourceService.GetString("SettingsRememberBrowsingLabel"),
-            IsOn = _viewModel.Settings.RememberBrowsingState
+            IsOn = _viewModel.Settings.RememberBrowsingState,
+            MinWidth = 0,
+            OnContent = string.Empty,
+            OffContent = string.Empty
         };
+        AutomationProperties.SetName(rememberToggle, rememberLabel);
         rememberToggle.Toggled += (_, _) =>
         {
             _viewModel.Settings.RememberBrowsingState = rememberToggle.IsOn;
         };
-        var browsingContent = new StackPanel { Spacing = 8 };
-        browsingContent.Children.Add(new TextBlock
-        {
-            Text = _resourceService.GetString("SettingsBrowsingHeader"),
-            Style = (Style)Application.Current.Resources["AppSubtitleTextStyle"]
-        });
-        browsingContent.Children.Add(rememberToggle);
-        browsingContent.Children.Add(new TextBlock
-        {
-            Text = _resourceService.GetString("SettingsRememberBrowsingDescription"),
-            Style = (Style)Application.Current.Resources["AppCaptionTextStyle"],
-            TextWrapping = TextWrapping.Wrap
-        });
-        var browsingCard = new Border
-        {
-            Style = (Style)Application.Current.Resources["AppCardBorderStyle"],
-            Child = browsingContent
-        };
+        var browsingContent = new StackPanel { Spacing = 4 };
+        browsingContent.Children.Add(CreateHeader("SettingsBrowsingHeader"));
+        browsingContent.Children.Add(CreateSettingRow(CreateLabel("SettingsRememberBrowsingLabel"), rememberToggle));
+        browsingContent.Children.Add(CreateCaption("SettingsRememberBrowsingDescription"));
+        var browsingCard = CreateCard(browsingContent);
 
         var ocrLanguageOptions = BuildOcrLanguageOptions();
         var ocrLangCombo = new ComboBox
         {
-            MinWidth = 260,
+            Width = ComboWidth,
             ItemsSource = ocrLanguageOptions,
             SelectedIndex = Math.Max(
                 0,
                 ocrLanguageOptions.FindIndex(opt =>
                     string.Equals(opt.LanguageTag, _viewModel.Settings.OcrLanguageTag, StringComparison.OrdinalIgnoreCase)))
         };
+        AutomationProperties.SetName(ocrLangCombo, _resourceService.GetString("SettingsOcrLanguageLabel"));
         ocrLangCombo.SelectionChanged += (_, _) =>
         {
             if (ocrLangCombo.SelectedItem is OcrLanguageOption opt)
@@ -1297,42 +1305,43 @@ public sealed partial class MainWindow : Window
             }
         };
 
-        var ocrContent = new StackPanel { Spacing = 8 };
-        ocrContent.Children.Add(new TextBlock
-        {
-            Text = _resourceService.GetString("SettingsOcrHeader"),
-            Style = (Style)Application.Current.Resources["AppSubtitleTextStyle"]
-        });
-        ocrContent.Children.Add(new TextBlock
-        {
-            Text = _resourceService.GetString("SettingsOcrLanguageLabel"),
-            Style = (Style)Application.Current.Resources["AppCaptionTextStyle"]
-        });
-        ocrContent.Children.Add(ocrLangCombo);
-        ocrContent.Children.Add(new TextBlock
-        {
-            Text = _resourceService.GetString("SettingsOcrLanguageDescription"),
-            Style = (Style)Application.Current.Resources["AppCaptionTextStyle"],
-            TextWrapping = TextWrapping.Wrap
-        });
-        var ocrCard = new Border
-        {
-            Style = (Style)Application.Current.Resources["AppCardBorderStyle"],
-            Child = ocrContent
-        };
+        var ocrContent = new StackPanel { Spacing = 4 };
+        ocrContent.Children.Add(CreateHeader("SettingsOcrHeader"));
+        ocrContent.Children.Add(CreateSettingRow(CreateLabel("SettingsOcrLanguageLabel"), ocrLangCombo));
+        ocrContent.Children.Add(CreateCaption("SettingsOcrLanguageDescription"));
+        var ocrCard = CreateCard(ocrContent);
 
-        var rootPanel = new StackPanel { Spacing = 12, MinWidth = 440 };
-        rootPanel.Children.Add(assocCard);
-        rootPanel.Children.Add(appearanceCard);
-        rootPanel.Children.Add(savingCard);
-        rootPanel.Children.Add(browsingCard);
-        rootPanel.Children.Add(ocrCard);
+        var leftColumn = new StackPanel { Spacing = 8 };
+        leftColumn.Children.Add(appearanceCard);
+        leftColumn.Children.Add(savingCard);
+
+        var rightColumn = new StackPanel { Spacing = 8 };
+        rightColumn.Children.Add(ocrCard);
+        rightColumn.Children.Add(browsingCard);
+
+        var rootGrid = new Grid
+        {
+            MinWidth = 600,
+            RowSpacing = 8,
+            ColumnSpacing = 8
+        };
+        rootGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        rootGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetColumn(leftColumn, 0);
+        Grid.SetRow(leftColumn, 1);
+        Grid.SetColumn(rightColumn, 1);
+        Grid.SetRow(rightColumn, 1);
+        rootGrid.Children.Add(assocCard);
+        rootGrid.Children.Add(leftColumn);
+        rootGrid.Children.Add(rightColumn);
 
         var scrollViewer = new ScrollViewer
         {
             MaxHeight = 520,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = rootPanel
+            Content = rootGrid
         };
 
         var dialog = new ContentDialog
@@ -1343,6 +1352,7 @@ public sealed partial class MainWindow : Window
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = RootGrid.XamlRoot
         };
+        dialog.Resources["ContentDialogMaxWidth"] = 700d;
 
         await dialog.ShowAsync();
         await _viewModel.SaveSettingsAsync();
