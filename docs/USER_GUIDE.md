@@ -1,6 +1,6 @@
 # 使用指南（USER GUIDE）
 
-本指南說明「簡單PDF編輯器（SimplePdfEditor）」的安裝、介面與各項操作。適用版本：v1.16.4。
+本指南說明「簡單PDF編輯器（SimplePdfEditor）」的安裝、介面與各項操作。適用版本：v1.16.5。
 
 ## 1. 安裝與啟動
 

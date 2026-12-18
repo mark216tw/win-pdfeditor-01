@@ -398,4 +398,174 @@ public sealed class PdfTextSelectionTests
         Assert.Single(rects);
         Assert.True(rects[0].Height <= 0.032, $"Expected single-line height, got {rects[0].Height:F4}");
     }
+
+    [Fact]
+    public void CharBoxNormalizer_CjkOversizedLeftOverhang_AlignsCellToOrigin()
+    {
+        const double originX = 100.0;
+        const double originY = 700.0;
+        const double em = 12.0;
+
+        var (left, right, _, _) = PdfCharBoxNormalizer.Normalize(
+            left: originX - (em * 2.0),
+            right: originX + em,
+            bottom: originY - (em * 0.2),
+            top: originY + (em * 0.8),
+            originX,
+            originY,
+            em,
+            em,
+            angleRadians: 0.0,
+            useCellBounds: true);
+
+        Assert.Equal(originX, left, 6);
+        Assert.Equal(originX + em, right, 6);
+    }
+
+    [Fact]
+    public void CharBoxNormalizer_CjkSmallLeftOverhang_AlignsCellToOrigin()
+    {
+        const double originX = 100.0;
+        const double originY = 700.0;
+        const double em = 12.0;
+
+        var (left, right, _, _) = PdfCharBoxNormalizer.Normalize(
+            left: originX - (em * 0.2),
+            right: originX + em,
+            bottom: originY - (em * 0.2),
+            top: originY + (em * 0.8),
+            originX,
+            originY,
+            em,
+            em,
+            angleRadians: 0.0,
+            useCellBounds: true);
+
+        Assert.Equal(originX, left, 6);
+        Assert.Equal(originX + em, right, 6);
+    }
+
+    [Fact]
+    public void CharBoxNormalizer_CjkLeftOverhang_DoesNotExpandNarrowRightEdge()
+    {
+        const double originX = 100.0;
+        const double originY = 700.0;
+        const double em = 12.0;
+
+        var (left, right, _, _) = PdfCharBoxNormalizer.Normalize(
+            left: originX - (em * 0.2),
+            right: originX + (em * 0.5),
+            bottom: originY - (em * 0.2),
+            top: originY + (em * 0.8),
+            originX,
+            originY,
+            em,
+            em,
+            angleRadians: 0.0,
+            useCellBounds: true);
+
+        Assert.Equal(originX, left, 6);
+        Assert.Equal(originX + (em * 0.5), right, 6);
+    }
+
+    [Fact]
+    public void CharBoxNormalizer_CjkRotated_AlignsAdvanceCellToOrigin()
+    {
+        const double originX = 100.0;
+        const double originY = 700.0;
+        const double em = 12.0;
+
+        var (_, _, bottom, top) = PdfCharBoxNormalizer.Normalize(
+            left: originX - (em * 2.0),
+            right: originX + em,
+            bottom: originY - (em * 2.0),
+            top: originY + em,
+            originX,
+            originY,
+            em,
+            em,
+            angleRadians: Math.PI / 2.0,
+            useCellBounds: true);
+
+        Assert.Equal(originY, bottom, 6);
+        Assert.Equal(originY + em, top, 6);
+    }
+
+    [Fact]
+    public void CharBoxNormalizer_NonCjkKeepsExistingClampBehavior()
+    {
+        const double originX = 100.0;
+        const double originY = 700.0;
+        const double em = 12.0;
+
+        var (left, right, _, _) = PdfCharBoxNormalizer.Normalize(
+            left: originX - (em * 2.0),
+            right: originX + em,
+            bottom: originY - (em * 0.2),
+            top: originY + (em * 0.8),
+            originX,
+            originY,
+            em,
+            em,
+            angleRadians: 0.0,
+            useCellBounds: false);
+
+        Assert.Equal(originX - (em * 0.10), left, 6);
+        Assert.Equal(originX + em, right, 6);
+    }
+
+    [Fact]
+    public void CjkNormalizedCell_SelectionHighlightDoesNotExtendLeftOfOrigin()
+    {
+        const double pageSize = 1000.0;
+        const double em = 40.0;
+        const double originX1 = 100.0;
+        const double originX2 = 140.0;
+        const double originY = 600.0;
+
+        var first = PdfCharBoxNormalizer.Normalize(
+            left: originX1 - (em * 2.0),
+            right: originX1 + em,
+            bottom: originY,
+            top: originY + em,
+            originX1,
+            originY,
+            em,
+            em,
+            angleRadians: 0.0,
+            useCellBounds: true);
+        var second = PdfCharBoxNormalizer.Normalize(
+            left: originX2 - (em * 2.0),
+            right: originX2 + em,
+            bottom: originY,
+            top: originY + em,
+            originX2,
+            originY,
+            em,
+            em,
+            angleRadians: 0.0,
+            useCellBounds: true);
+
+        static PdfTextCharacter ToCharacter(char value, (double Left, double Right, double Bottom, double Top) box) =>
+            new(
+                value,
+                (float)(box.Left / pageSize),
+                (float)(1.0 - (box.Top / pageSize)),
+                (float)((box.Right - box.Left) / pageSize),
+                (float)((box.Top - box.Bottom) / pageSize));
+
+        var page = new PdfTextPage
+        {
+            PageIndex = 0,
+            Text = "中文",
+            Characters = [ToCharacter('中', first), ToCharacter('文', second)]
+        };
+
+        var layout = PdfTextSelectionHelper.BuildVisualLayout(page, rotationDegrees: 0);
+        var rects = PdfTextSelectionHelper.BuildSelectionRects(layout, 0, layout.CharacterCount - 1);
+
+        Assert.Single(rects);
+        Assert.Equal(originX1 / pageSize, rects[0].X, 3);
+        Assert.Equal((originX2 + em) / pageSize, rects[0].X + rects[0].Width, 3);
+    }
 }

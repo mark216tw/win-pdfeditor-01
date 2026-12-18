@@ -4,6 +4,26 @@
 
 ---
 
+## 2026-12-18 - v1.16.5（修正選取中文文字反白左側多出一小塊）
+
+### 目標
+修正選取中文文字時，藍色反白左緣會比文字起點多出一小塊、右緣卻正常的問題。
+
+### 變更
+- `Helpers/PdfCharBoxNormalizer.cs`：新增字元框正規化純邏輯，將原本的異常字框夾取與 CJK／全形字元水平字元格對齊邏輯抽出，支援 0°／90°／180°／270° 與可測試的 `useCellBounds` 參數。
+- `Services/PdfiumTextService.cs`：`SanitizeCharBox` 改為呼叫 `PdfCharBoxNormalizer.Normalize`，CJK／全形字元以基線原點為左界，右界保留正常字元框並限制在 em 寬度內，避免右側被擴張或保留左側負溢位。
+- `tests/SimplePdfEditor.Tests/PdfTextSelectionTests.cs`：新增 CJK 左側大幅／小幅溢位、窄右界不擴張、90° 旋轉、非 CJK 行為不變與選取反白左緣對齊原點等回歸測試。
+- `docs/ARCHITECTURE.md`、`docs/USER_GUIDE.md`：補上 `PdfCharBoxNormalizer` 說明與版本更新。
+- `Directory.Build.props`、`CHANGELOG.md`、`RELEASE_NOTES.md`：版本更新為 `1.16.5`。
+
+### 問題與解法
+- 原本 `SanitizeCharBox` 將異常字框夾在 `originX - 0.10em` 至 `originX + 1.10em`，且未處理未超過門檻的負向左溢位；當 PDFium 回傳左側過大、右側正常的 CJK 字框時，反白左緣仍會多出約 `0.10em` 而右緣正常 → 改以基線原點對齊 CJK 字元框左界並限制右界後解決。
+
+### 待辦
+- 尚待使用者於實際中文 PDF 上實機確認選取反白效果。
+
+---
+
 ## 2026-12-17 - v1.16.4（偏好設定新增記憶瀏覽狀態）
 
 ### 目標

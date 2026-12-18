@@ -469,6 +469,7 @@ public interface IPageMosaicService
 | `ViewportZoomAnchorCalculator` | `Ctrl` + 滾輪縮放的指標錨點與目標捲動位移換算。 |
 | `PdfTextSearchHelper` | 跨頁搜尋結果比對、前後跳轉與文字命中範圍計算。 |
 | `PdfTextSelectionHelper` | 直接選取文字：旋轉座標命中、視覺行聚類與多欄分段排序、異常字元框過濾、雙擊選字擴展、文字擷取與反白矩形合併。 |
+| `PdfCharBoxNormalizer` | PDFium 字元框正規化：依基線原點與 em 字身修正異常 CJK／全形字元框，支援 0°／90°／180°／270°，避免反白左側溢位或右側擴張。 |
 | `InteractionStateMachine` | 頁面互動狀態（平移、拖曳、框選等）轉換管理。 |
 | `WinUiPrintHelper` | 以 WinUI 3 `PrintManager`／`PrintDocument` 開啟系統列印介面並輸出頁面影像。 |
 | `OcrImageHelper` | 依 OCR 引擎上限計算渲染寬度、裁切並依頁面旋轉角度轉正 BGRA 影像。 |

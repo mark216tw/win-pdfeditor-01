@@ -333,6 +333,7 @@ public sealed class PdfiumTextService : IPdfTextService, IDisposable
                                 SanitizeCharBox(
                                     textPageHandle,
                                     i,
+                                    ch,
                                     ref left,
                                     ref right,
                                     ref bottom,
@@ -426,6 +427,7 @@ public sealed class PdfiumTextService : IPdfTextService, IDisposable
     private static void SanitizeCharBox(
         nint textPageHandle,
         int charIndex,
+        char value,
         ref double left,
         ref double right,
         ref double bottom,
@@ -466,99 +468,23 @@ public sealed class PdfiumTextService : IPdfTextService, IDisposable
             return;
         }
 
-        var boxLeft = Math.Min(left, right);
-        var boxRight = Math.Max(left, right);
-        var boxBottom = Math.Min(bottom, top);
-        var boxTop = Math.Max(bottom, top);
-
         var angle = PdfiumNative.FPDFText_GetCharAngle(textPageHandle, charIndex);
-        var rad = angle >= 0f ? (double)angle : 0.0;
-        var absSin = Math.Abs(Math.Sin(rad));
-        var absCos = Math.Abs(Math.Cos(rad));
+        var (normalizedLeft, normalizedRight, normalizedBottom, normalizedTop) = PdfCharBoxNormalizer.Normalize(
+            left,
+            right,
+            bottom,
+            top,
+            originX,
+            originY,
+            effectiveEmWidth,
+            effectiveEmHeight,
+            angle,
+            PdfCharBoxNormalizer.IsCjkOrFullWidth(value));
 
-        if (absSin < 0.1)
-        {
-            var upright = Math.Cos(rad) >= 0.0;
-            if (boxTop - boxBottom > effectiveEmHeight * 1.45)
-            {
-                var limitBottom = upright ? originY - (effectiveEmHeight * 0.25) : originY - (effectiveEmHeight * 0.95);
-                var limitTop = upright ? originY + (effectiveEmHeight * 0.95) : originY + (effectiveEmHeight * 0.25);
-                var clampedBottom = Math.Max(boxBottom, limitBottom);
-                var clampedTop = Math.Min(boxTop, limitTop);
-                if (clampedTop - clampedBottom >= effectiveEmHeight * 0.25)
-                {
-                    boxBottom = clampedBottom;
-                    boxTop = clampedTop;
-                }
-                else
-                {
-                    boxBottom = upright ? originY - (effectiveEmHeight * 0.20) : originY - (effectiveEmHeight * 0.85);
-                    boxTop = upright ? originY + (effectiveEmHeight * 0.85) : originY + (effectiveEmHeight * 0.20);
-                }
-            }
-
-            if (boxRight - boxLeft > effectiveEmWidth * 1.55)
-            {
-                var limitLeft = upright ? originX - (effectiveEmWidth * 0.10) : originX - (effectiveEmWidth * 1.10);
-                var limitRight = upright ? originX + (effectiveEmWidth * 1.10) : originX + (effectiveEmWidth * 0.10);
-                var clampedLeft = Math.Max(boxLeft, limitLeft);
-                var clampedRight = Math.Min(boxRight, limitRight);
-                if (clampedRight - clampedLeft >= effectiveEmWidth * 0.15)
-                {
-                    boxLeft = clampedLeft;
-                    boxRight = clampedRight;
-                }
-                else
-                {
-                    boxLeft = upright ? originX : originX - effectiveEmWidth;
-                    boxRight = upright ? originX + effectiveEmWidth : originX;
-                }
-            }
-        }
-        else if (absCos < 0.1)
-        {
-            var rotatedUp = Math.Sin(rad) >= 0.0;
-            if (boxRight - boxLeft > effectiveEmHeight * 1.45)
-            {
-                var limitLeft = rotatedUp ? originX - (effectiveEmHeight * 0.95) : originX - (effectiveEmHeight * 0.25);
-                var limitRight = rotatedUp ? originX + (effectiveEmHeight * 0.25) : originX + (effectiveEmHeight * 0.95);
-                var clampedLeft = Math.Max(boxLeft, limitLeft);
-                var clampedRight = Math.Min(boxRight, limitRight);
-                if (clampedRight - clampedLeft >= effectiveEmHeight * 0.25)
-                {
-                    boxLeft = clampedLeft;
-                    boxRight = clampedRight;
-                }
-                else
-                {
-                    boxLeft = rotatedUp ? originX - (effectiveEmHeight * 0.85) : originX - (effectiveEmHeight * 0.20);
-                    boxRight = rotatedUp ? originX + (effectiveEmHeight * 0.20) : originX + (effectiveEmHeight * 0.85);
-                }
-            }
-
-            if (boxTop - boxBottom > effectiveEmWidth * 1.55)
-            {
-                var limitBottom = rotatedUp ? originY - (effectiveEmWidth * 0.10) : originY - (effectiveEmWidth * 1.10);
-                var limitTop = rotatedUp ? originY + (effectiveEmWidth * 1.10) : originY + (effectiveEmWidth * 0.10);
-                var clampedBottom = Math.Max(boxBottom, limitBottom);
-                var clampedTop = Math.Min(boxTop, limitTop);
-                if (clampedTop - clampedBottom >= effectiveEmWidth * 0.15)
-                {
-                    boxBottom = clampedBottom;
-                    boxTop = clampedTop;
-                }
-                else
-                {
-                    boxBottom = rotatedUp ? originY : originY - effectiveEmWidth;
-                    boxTop = rotatedUp ? originY + effectiveEmWidth : originY;
-                }
-            }
-        }
-
-        left = boxLeft;
-        right = boxRight;
-        bottom = boxBottom;
-        top = boxTop;
+        left = normalizedLeft;
+        right = normalizedRight;
+        bottom = normalizedBottom;
+        top = normalizedTop;
     }
 
     private void AddOrUpdateCacheLocked(
