@@ -101,7 +101,27 @@ public sealed class PageBrowserZoomTests
         Assert.Equal(1.6, viewModel.PageBrowserZoomFactor);
     }
 
-    private static MainViewModel CreateMainViewModel()
+    [Fact]
+    public async Task MainViewModel_ExportPageImageAsync_UsesSpecifiedPageInsteadOfCurrentPage()
+    {
+        var exportService = new RecordingPageExportService();
+        var viewModel = CreateMainViewModel(exportService);
+        var firstPage = new PdfPageModel();
+        var secondPage = new PdfPageModel();
+        var doc = new DocumentTabViewModel("sample.pdf", [firstPage, secondPage], defaultZoom: 1.0);
+        viewModel.Documents.Add(doc);
+        viewModel.ActiveDocument = doc;
+        doc.SelectedPageIndex = 0;
+
+        var result = await viewModel.ExportPageImageAsync(secondPage, "page.jpg", asJpeg: true);
+
+        Assert.True(result);
+        Assert.Same(secondPage, exportService.LastPage);
+        Assert.Equal("page.jpg", exportService.LastOutputPath);
+        Assert.True(exportService.LastAsJpeg);
+    }
+
+    private static MainViewModel CreateMainViewModel(IPageExportService? pageExportService = null)
     {
         return new MainViewModel(
             new PdfSharpEditService(NullLogger<PdfSharpEditService>.Instance),
@@ -111,7 +131,7 @@ public sealed class PageBrowserZoomTests
             new StubResourceService(),
             new StubPdfTextService(),
             new AnnotationStore(NullLogger<AnnotationStore>.Instance),
-            new StubPageExportService(),
+            pageExportService ?? new StubPageExportService(),
             Options.Create(new AppOptions()),
             NullLogger<MainViewModel>.Instance);
     }
@@ -193,6 +213,46 @@ public sealed class PageBrowserZoomTests
             uint widthPixels = 1800,
             CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
+
+        public Task<string> CreatePrintPdfAsync(
+            IReadOnlyList<PdfPageModel> pages,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(string.Empty);
+
+        public Task<IReadOnlyList<byte[]>> RenderPrintPagesAsync(
+            IReadOnlyList<PdfPageModel> pages,
+            uint widthPixels = 1600,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<byte[]>>([]);
+
+        public Task PrintAsync(IReadOnlyList<PdfPageModel> pages, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public void CleanupStaleTempDirectories()
+        {
+        }
+    }
+
+    private sealed class RecordingPageExportService : IPageExportService
+    {
+        public PdfPageModel? LastPage { get; private set; }
+
+        public string? LastOutputPath { get; private set; }
+
+        public bool LastAsJpeg { get; private set; }
+
+        public Task ExportPageImageAsync(
+            PdfPageModel page,
+            string outputPath,
+            bool asJpeg,
+            uint widthPixels = 1800,
+            CancellationToken cancellationToken = default)
+        {
+            LastPage = page;
+            LastOutputPath = outputPath;
+            LastAsJpeg = asJpeg;
+            return Task.CompletedTask;
+        }
 
         public Task<string> CreatePrintPdfAsync(
             IReadOnlyList<PdfPageModel> pages,

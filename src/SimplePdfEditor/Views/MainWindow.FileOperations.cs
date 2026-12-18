@@ -356,11 +356,24 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        var baseName = System.IO.Path.GetFileNameWithoutExtension(doc.FileName);
-        var outputPath = await _dialogService.PickSaveImageFileAsync($"{baseName}_P{doc.CurrentPageNumber}", asJpeg);
-        if (!string.IsNullOrEmpty(outputPath))
+        await ExportPageImageAsync(doc, doc.SelectedPageIndex, asJpeg);
+    }
+
+    private async Task ExportPageImageAsync(DocumentTabViewModel doc, int pageIndex, bool asJpeg)
+    {
+        if (!ReferenceEquals(_viewModel.ActiveDocument, doc) || pageIndex < 0 || pageIndex >= doc.Pages.Count)
         {
-            await _viewModel.ExportCurrentPageImageAsync(outputPath, asJpeg);
+            return;
+        }
+
+        var page = doc.Pages[pageIndex].Model;
+        var baseName = System.IO.Path.GetFileNameWithoutExtension(doc.FileName);
+        var outputPath = await _dialogService.PickSaveImageFileAsync($"{baseName}_P{pageIndex + 1}", asJpeg);
+        if (!string.IsNullOrEmpty(outputPath)
+            && ReferenceEquals(_viewModel.ActiveDocument, doc)
+            && ReferenceEquals(doc.Pages.ElementAtOrDefault(pageIndex)?.Model, page))
+        {
+            await _viewModel.ExportPageImageAsync(page, outputPath, asJpeg);
         }
     }
 

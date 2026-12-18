@@ -555,12 +555,23 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    public async Task<bool> ExportCurrentPageImageAsync(
+    public Task<bool> ExportCurrentPageImageAsync(
         string outputPath,
         bool asJpeg,
         CancellationToken cancellationToken = default)
     {
         var page = ActiveDocument?.SelectedPage?.Model;
+        return page is null
+            ? Task.FromResult(false)
+            : ExportPageImageAsync(page, outputPath, asJpeg, cancellationToken);
+    }
+
+    public async Task<bool> ExportPageImageAsync(
+        PdfPageModel page,
+        string outputPath,
+        bool asJpeg,
+        CancellationToken cancellationToken = default)
+    {
         if (page is null || string.IsNullOrWhiteSpace(outputPath))
         {
             return false;

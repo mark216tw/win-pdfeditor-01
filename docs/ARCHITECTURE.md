@@ -158,7 +158,7 @@ src/SimplePdfEditor/
     MainWindow.PageAndSettings.cs # 頁面管理、設定（含 OCR 語言）、浮水印對話框、主題
     MainWindow.Ocr.cs             # 區域／頁面／整份文件 OCR、進度對話框與結果視窗
     MainWindow.TextExport.cs      # 匯出文字對話框（格式、範圍、頁碼驗證）與選單處理
-    MainWindow.PageContextMenu.cs # 頁面右鍵選單、文字選取選單分派與目標頁面鎖定
+    MainWindow.PageContextMenu.cs # 統一頁面右鍵選單、文字操作與目標頁面鎖定
   Services/
     IPdfRenderService.cs / PdfiumPdfRenderService.cs / PdfiumLibrary.cs / PdfiumNative.cs / WinRtPdfRenderService.cs
     IPdfTextService.cs / PdfiumTextService.cs / PdfTextService.cs
@@ -440,7 +440,7 @@ public interface IPageMosaicService
 
 ### 6.11 `IPageExportService` / `PageExportService`
 
-- `ExportPageImageAsync`：以扁平化暫存 PDF 渲染目前頁面為 PNG（預設 1800 px）或轉為 JPG 後輸出。
+- `ExportPageImageAsync`：以扁平化暫存 PDF 渲染指定頁面為 PNG（預設 1800 px）或轉為 JPG 後輸出；`MainViewModel` 提供可指定 `PdfPageModel` 的匯出入口，供檔案選單與頁面右鍵選單共用。
 - `RenderPrintPagesAsync`：以扁平化暫存 PDF 渲染指定頁面（預設寬度 1600 px）回傳 PNG 清單供 `WinUiPrintHelper` 使用。
 - `CreatePrintPdfAsync`／`PrintAsync`：保留作為扁平化暫存 PDF 與外部列印後備路徑。
 - `CleanupStaleTempDirectories`：啟動時清理過期的暫存輸出目錄。
@@ -462,7 +462,7 @@ public interface IPageMosaicService
 - `WriteAsync`：僅接受 `HasText` 的內容；TXT 以 UTF-8 含 BOM 寫入，Markdown／HTML 以 UTF-8 無 BOM 寫入，並透過 `File.WriteAllTextAsync` 非同步輸出。沒有文字時不寫檔，由 `MainViewModel` 顯示提示。
 - `DocumentTextFormatter`：純格式化工具。TXT 加上文件標題與 `===== 第 N 頁 =====` 分隔；Markdown 以 `#`／`##` 產生標題、跳脫 Markdown 特殊字元並以兩個空白保留硬換行；HTML 產生完整 HTML5 文件（`lang="zh-Hant"`、UTF-8、內嵌可適應深色模式的 CSS、`white-space: pre-wrap`）並以 `WebUtility.HtmlEncode` 跳脫標題與內容，不引用外部資源。
 - `PageRangeParser`：解析自訂頁碼（支援半形／全形逗號、頓號、分號與連字號區間），驗證頁碼介於 `1..pageCount`、區間不可顛倒，回傳排序且去重的頁碼清單。
-- UI 流程：`MainWindow.TextExport.cs` 顯示格式／範圍對話框並驗證；`MainViewModel.ExportDocumentTextAsync` 先準備內容，確認有文字後才呼叫儲存對話框與寫入，避免沒有文字時建立空檔。
+- UI 流程：`MainWindow.TextExport.cs` 顯示格式／範圍對話框並驗證；由頁面右鍵選單開啟時以右鍵頁面作為預設「目前頁面」，仍可改選全部或自訂頁碼。`MainViewModel.ExportDocumentTextAsync` 先準備內容，確認有文字後才呼叫儲存對話框與寫入，避免沒有文字時建立空檔。
 
 ### 6.9 輔助元件（`Helpers/`）
 
@@ -474,7 +474,6 @@ public interface IPageMosaicService
 | `ColorHexHelper` | 解析 `#AARRGGBB`／`#RRGGBB` 色碼為 ARGB 並轉為 WinUI `Color`，無效時使用預設值。 |
 | `MosaicRegionHelper` | 視覺座標與原始頁面座標在 0／90／180／270 度旋轉下的換算與夾限。 |
 | `MosaicHelper` | 方塊平均色馬賽克（BGRA）與像素順時針旋轉。 |
-| `ZoomFitHelper` | 依視窗寬度與頁面顯示寬度計算符合寬度的縮放比例並套用上下限。 |
 | `BitmapHelper` | 位元組轉 `BitmapImage`、讀取圖片像素尺寸、BGRA 轉 `WriteableBitmap`。 |
 | `ThemeManager` | 十款主題色彩調色盤，獨立套用顯示模式與顏色主題至視覺根元素動態資源。 |
 | `WindowStateHelper` | 取得 `AppWindow`、設定圖示、依 `DisplayArea.WorkArea` 還原與保存視窗狀態。 |
@@ -570,10 +569,10 @@ dotnet publish src/SimplePdfEditor/SimplePdfEditor.csproj -c Release -r win-arm6
 | --- | --- |
 | `AnnotationLayoutHelperTests.cs` | 字級等比縮放與邊界夾限、圖片等比例置中、字級貼合外框（含長文字換行）、粗體高度估算、無效圖片尺寸退回置中預設。 |
 | `DocumentWorkflowTests.cs` | 頁面旋轉／插入／刪除／移動與 Undo/Redo、PDF 儲存／合併／匯出輸出有效性、設定檔存取、各標註與浮水印／頁碼寫入、色碼解析、標註再編輯與歷史紀錄。 |
-| `EditorEnhancementTests.cs` | 20 色色盤唯一性與有效性、樣式規則矩陣（工具模式與選取標註）、旋轉座標往返換算、馬賽克核心（均勻影像、方格平均色、旋轉）、符合寬度縮放計算、馬賽克標註複製與 Undo/Redo 保留影像位元組、含馬賽克標註的 PDF 匯出。 |
+| `EditorEnhancementTests.cs` | 20 色色盤唯一性與有效性、樣式規則矩陣（工具模式與選取標註）、旋轉座標往返換算、馬賽克核心（均勻影像、方格平均色、旋轉）、馬賽克標註複製與 Undo/Redo 保留影像位元組、含馬賽克標註的 PDF 匯出。 |
 | `OptimizationAndEnhancementTests.cs` | Copy-on-Write 快照共用、內嵌標註序列化往返、密碼暫存、文字搜尋與頁碼範圍等最佳化行為。 |
 | `WatermarkAndMosaicTests.cs` | 浮水印版面／平鋪／屬性夾限、浮水印再編輯與群組同步／刪除、Undo/Redo、PDF 匯出、馬賽克方格強度設定與重算。 |
-| `PageBrowserZoomTests.cs` | 頁面瀏覽縮放夾限、縮圖尺寸與渲染寬度分桶、縮放錨點計算。 |
+| `PageBrowserZoomTests.cs` | 頁面瀏覽縮放夾限、重設為 100%、縮圖尺寸與渲染寬度分桶、指定頁面圖片匯出目標驗證。 |
 | `ArchitectureOptimizationTests.cs` | 互動狀態機、渲染縮放與結構重構後的核心邏輯測試。 |
 | `PdfOcrTests.cs` | OCR 文字正規化、影像裁切與旋轉、`PdfOcrService` 區域／整頁流程、`InteractionStateMachine` OCR 狀態轉換。 |
 | `PageRangeParserTests.cs` | 自訂頁碼範圍解析：單頁、區間、混合清單、全形分隔符、重複排序，以及空白、顛倒區間、超界與非數字等無效輸入。 |

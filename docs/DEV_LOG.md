@@ -4,6 +4,61 @@
 
 ---
 
+## 2026-12-18 - v1.20.0（調整圖片匯出子選單順序、右鍵新增移除頁面註解）
+
+### 目標
+將「匯出目前頁面為圖片」子選單順序統一為 JPG 圖片、PNG 圖片，並在頁面右鍵選單加入可套用於右鍵目標頁面的「移除頁面註解」。
+
+### 變更
+- `Views/MainWindow.xaml`：檔案選單的圖片匯出子選單改為 JPG 圖片在前、PNG 圖片在後。
+- `Views/MainWindow.PageContextMenu.cs`：頁面右鍵選單的圖片子選單同步改為 JPG → PNG；選單末尾新增「移除頁面註解」，無註解時停用，點擊時清除右鍵目標頁面註解。
+- `Views/MainWindow.PageAndSettings.cs`：抽出 `ClearPageAnnotationsAsync`，讓工具列／編輯選單與右鍵選單共用同一清除與重繪流程，保留既有 Undo/Redo。
+- `Strings/zh-Hant/Resources.resw`：新增 `PageContextMenuClearAnnotations`（「移除頁面註解」）。
+- 更新 `README.md`、`CHANGELOG.md`、`RELEASE_NOTES.md`、`docs/USER_GUIDE.md`、`docs/DESIGN.md`；版本由 `1.19.0` 更新為 `1.20.0`（`AssemblyVersion`／`FileVersion` 同步為 `1.20.0.0`）。
+
+### 問題與解法
+- 右鍵選單的動作需作用於右鍵點擊頁面而非可能已變動的目前頁面 → 沿用 `TryActivateContextPage` 鎖定目標頁面，再執行共用的清除流程；頁面瀏覽縮圖選單因共用建構流程一併套用。
+- 左側縮圖側邊欄為多選批次選單且無圖片匯出子選單 → 本次不變更其操作範圍。
+
+### 驗證
+- `dotnet build SimplePdfEditor.sln -c Debug -p:Platform=x64 --no-restore`：0 警告、0 錯誤。
+- `dotnet test SimplePdfEditor.sln -c Debug -p:Platform=x64 --no-build`：141 項全部通過。
+- `dotnet format SimplePdfEditor.sln --verify-no-changes --no-restore`：通過。
+
+### 待辦
+- 尚未以實際 WinUI 視窗手動驗證選單順序、無註解停用狀態與清除後 Undo/Redo；ARM64 未實測。
+
+---
+
+## 2026-12-18 - v1.19.0（整合頁面右鍵選單、新增匯出項目與百分比重設 100%）
+
+### 目標
+修正全選頁面文字後取消選取，再按右鍵只剩文字選取兩項的問題；移除頁面右鍵選單的縮放項目，加入匯出目前頁面圖片與匯出文字；將右下角縮放百分比點擊行為改為重設 100%。
+
+### 變更
+- `Views/MainWindow.PageContextMenu.cs`：合併文字選取選單與頁面選單，於瀏覽與選取文字模式皆顯示完整頁面操作；有文字選取時加入「複製選取文字 (Ctrl+C)」與「取消選取」；移除縮放項目，加入「匯出目前頁面為圖片」（PNG／JPG 子選單）與「匯出文字...」；頁面瀏覽縮圖選單同步加入兩個匯出項目。
+- `ViewModels/MainViewModel.cs`、`Views/MainWindow.FileOperations.cs`：新增可指定頁面模型的 `ExportPageImageAsync`，頁面右鍵的圖片匯出固定使用右鍵目標頁面與頁碼檔名。
+- `Views/MainWindow.TextExport.cs`：抽出可指定預設頁面的匯出流程；右鍵開啟匯出文字對話框時預設選取右鍵頁面，仍可選擇全部頁面或自訂頁碼。
+- `Views/MainWindow.xaml`、`Views/MainWindow.xaml.cs`、`Views/MainWindow.PageAndSettings.cs`、`Views/MainWindow.Rendering.cs`：縮放百分比按鈕改名為 `ZoomPercentButton`，點擊改呼叫 `ResetZoom_Click`；ToolTip 與自動化名稱統一為「重設縮放 (100%)」；移除符合寬度專用方法、`_pendingFitWidthPageIndex` 分支與 `Helpers/ZoomFitHelper.cs`。
+- `Strings/zh-Hant/Resources.resw`：新增右鍵匯出圖片／文字字串與 `ToolbarZoomReset`；移除頁面右鍵縮放字串、`ZoomFitWidthLabel`、`TextSelectionMenuSelectAll`。
+- `tests/SimplePdfEditor.Tests/PageBrowserZoomTests.cs`、`EditorEnhancementTests.cs`：新增指定頁面圖片匯出目標驗證測試，移除已無用途的 `ZoomFitHelper` 測試。
+- 更新 `README.md`、`CHANGELOG.md`、`RELEASE_NOTES.md`、`docs/USER_GUIDE.md`、`docs/DESIGN.md`、`docs/ARCHITECTURE.md`；版本由 `1.18.0` 更新為 `1.19.0`（`AssemblyVersion`／`FileVersion` 同步為 `1.19.0.0`）。
+
+### 問題與解法
+- 全選本頁文字會切換至「選取文字」模式，而取消選取只清除選取狀態、不離開模式；原本頁面重疊層遇到選取文字模式就只建立文字選取選單，導致其他頁面操作消失 → 改為統一建構頁面選單，文字操作成為選單中的額外群組，取消選取後仍保留完整頁面操作。
+- 右鍵匯出圖片與文字若依賴可變動的目前頁面，對話框開啟期間可能作用到錯誤頁面 → 圖片匯出先擷取目標頁面模型並於匯出前重新驗證文件與頁面；匯出文字對話框以右鍵頁面作為「目前頁面」選項的目標頁碼。
+- 縮放百分比改為重設 100% 後，原符合寬度流程成為死碼 → 一併移除按鈕事件、待處理頁面索引分支與 `ZoomFitHelper`，避免殘留未使用邏輯。
+
+### 驗證
+- `dotnet build SimplePdfEditor.sln -c Debug -p:Platform=x64 --no-restore`：0 警告、0 錯誤。
+- `dotnet test SimplePdfEditor.sln -c Debug -p:Platform=x64 --no-build`：141 項全部通過。
+- `dotnet format SimplePdfEditor.sln --verify-no-changes --no-restore`：通過。
+
+### 待辦
+- 尚未以實際 WinUI 視窗手動驗證右鍵選單外觀、匯出檔案對話框流程與點擊百分比重設 100% 的實際畫面；ARM64 未實測。
+
+---
+
 ## 2026-12-18 - v1.18.0（新增瀏覽頁面滑鼠右鍵選單）
 
 ### 目標

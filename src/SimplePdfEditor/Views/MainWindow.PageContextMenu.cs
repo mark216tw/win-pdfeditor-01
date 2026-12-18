@@ -23,14 +23,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        if (_viewModel.IsSelectTextMode || (HasDirectTextSelection && _directTextSelectionPageIndex == host.PageIndex))
-        {
-            e.Handled = true;
-            ShowTextSelectionContextMenu(host, canvas, e.GetPosition(canvas));
-            return;
-        }
-
-        if (!_viewModel.IsBrowseMode || IsPageContextMenuBlocked())
+        if ((!_viewModel.IsBrowseMode && !_viewModel.IsSelectTextMode) || IsPageContextMenuBlocked())
         {
             return;
         }
@@ -107,55 +100,6 @@ public sealed partial class MainWindow : Window
         return true;
     }
 
-    private void ShowTextSelectionContextMenu(PageViewHost host, FrameworkElement anchor, Point position)
-    {
-        var flyout = new MenuFlyout();
-
-        var copyItem = new MenuFlyoutItem
-        {
-            Text = _resourceService.GetString("TextSelectionMenuCopy"),
-            Icon = new SymbolIcon(Symbol.Copy),
-            IsEnabled = HasDirectTextSelection
-        };
-        copyItem.Click += (_, _) => CopyDirectSelectedText();
-        flyout.Items.Add(copyItem);
-
-        var selectAllItem = new MenuFlyoutItem
-        {
-            Text = _resourceService.GetString("TextSelectionMenuSelectAll"),
-            Icon = new SymbolIcon(Symbol.SelectAll),
-            IsEnabled = !host.Model.IsBlankPage
-        };
-        selectAllItem.Click += async (_, _) =>
-        {
-            var doc = _viewModel.ActiveDocument;
-            if (doc is null || !TryActivateContextPage(doc, host.PageIndex))
-            {
-                return;
-            }
-
-            await SelectAllTextOnCurrentPageAsync();
-        };
-        flyout.Items.Add(selectAllItem);
-
-        if (HasDirectTextSelection)
-        {
-            flyout.Items.Add(new MenuFlyoutSeparator());
-            var clearItem = new MenuFlyoutItem
-            {
-                Text = _resourceService.GetString("TextSelectionMenuClear"),
-                Icon = new SymbolIcon(Symbol.ClearSelection)
-            };
-            clearItem.Click += (_, _) => ClearDirectTextSelection();
-            flyout.Items.Add(clearItem);
-        }
-
-        flyout.ShowAt(anchor, new FlyoutShowOptions
-        {
-            Position = position
-        });
-    }
-
     private void ShowPageContextMenu(
         DocumentTabViewModel doc,
         int pageIndex,
@@ -189,6 +133,24 @@ public sealed partial class MainWindow : Window
             });
             flyout.Items.Add(new MenuFlyoutSeparator());
         }
+        else if (HasDirectTextSelection && _directTextSelectionPageIndex == pageIndex)
+        {
+            AddItem("TextSelectionMenuCopy", Symbol.Copy, () =>
+            {
+                if (HasDirectTextSelection && _directTextSelectionPageIndex == pageIndex)
+                {
+                    CopyDirectSelectedText();
+                }
+            });
+            AddItem("TextSelectionMenuClear", Symbol.ClearSelection, () =>
+            {
+                if (HasDirectTextSelection && _directTextSelectionPageIndex == pageIndex)
+                {
+                    ClearDirectTextSelection();
+                }
+            });
+            flyout.Items.Add(new MenuFlyoutSeparator());
+        }
 
         AddItem("PageContextMenuCopyText", Symbol.Copy, () =>
         {
@@ -207,37 +169,6 @@ public sealed partial class MainWindow : Window
                     _ = SelectAllTextFromPageContextMenuAsync(doc, pageIndex);
                 }
             }, isEnabled: !doc.Pages[pageIndex].Model.IsBlankPage);
-
-            flyout.Items.Add(new MenuFlyoutSeparator());
-
-            AddItem("PageContextMenuZoomIn", Symbol.ZoomIn, () =>
-            {
-                if (TryActivateContextPage(doc, pageIndex))
-                {
-                    _viewModel.ZoomIn();
-                }
-            });
-            AddItem("PageContextMenuZoomOut", Symbol.ZoomOut, () =>
-            {
-                if (TryActivateContextPage(doc, pageIndex))
-                {
-                    _viewModel.ZoomOut();
-                }
-            });
-            AddItem("PageContextMenuFitWidth", Symbol.ViewAll, () =>
-            {
-                if (TryActivateContextPage(doc, pageIndex))
-                {
-                    ApplyFitToWidth();
-                }
-            });
-            AddItem("PageContextMenuActualSize", Symbol.Refresh, () =>
-            {
-                if (TryActivateContextPage(doc, pageIndex))
-                {
-                    _viewModel.ResetZoom();
-                }
-            });
         }
 
         flyout.Items.Add(new MenuFlyoutSeparator());
@@ -261,6 +192,41 @@ public sealed partial class MainWindow : Window
 
         flyout.Items.Add(new MenuFlyoutSeparator());
 
+        var exportImageItem = new MenuFlyoutSubItem
+        {
+            Text = _resourceService.GetString("PageContextMenuExportImage"),
+            Icon = new SymbolIcon(Symbol.Pictures)
+        };
+        MenuFlyoutItem AddImageItem(string resourceKey, bool asJpeg)
+        {
+            var item = new MenuFlyoutItem
+            {
+                Text = _resourceService.GetString(resourceKey),
+                Icon = new SymbolIcon(Symbol.Pictures)
+            };
+            item.Click += (_, _) =>
+            {
+                if (TryActivateContextPage(doc, pageIndex))
+                {
+                    _ = ExportPageImageAsync(doc, pageIndex, asJpeg);
+                }
+            };
+            exportImageItem.Items.Add(item);
+            return item;
+        }
+
+        AddImageItem("PageContextMenuExportJpg", asJpeg: true);
+        AddImageItem("PageContextMenuExportPng", asJpeg: false);
+        flyout.Items.Add(exportImageItem);
+
+        AddItem("PageContextMenuExportText", Symbol.Document, () =>
+        {
+            if (TryActivateContextPage(doc, pageIndex))
+            {
+                _ = ExportTextForDocumentAsync(doc, pageIndex);
+            }
+        });
+
         AddItem("PageContextMenuExportPdf", Symbol.Save, () =>
         {
             if (TryActivateContextPage(doc, pageIndex))
@@ -276,6 +242,13 @@ public sealed partial class MainWindow : Window
                 _ = PrintPageNativeAsync(doc, pageIndex);
             }
         });
+
+        flyout.Items.Add(new MenuFlyoutSeparator());
+
+        AddItem("PageContextMenuClearAnnotations", Symbol.Delete, () =>
+        {
+            _ = ClearPageAnnotationsAsync(doc, pageIndex);
+        }, isEnabled: doc.Pages[pageIndex].Model.Annotations.Count > 0);
 
         flyout.ShowAt(anchor, new FlyoutShowOptions
         {

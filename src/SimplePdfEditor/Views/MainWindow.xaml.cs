@@ -179,7 +179,6 @@ public sealed partial class MainWindow : Window
     private ZoomAnchor? _pendingZoomAnchor;
     private (double Horizontal, double Vertical)? _pendingScrollTargetOffset;
     private bool _isPendingScrollTargetQueued;
-    private int _pendingFitWidthPageIndex = -1;
 
     public MainWindow(
         MainViewModel viewModel,
@@ -773,15 +772,15 @@ public sealed partial class MainWindow : Window
         NextPageButton.IsEnabled = doc?.CanGoNext ?? false;
         ZoomInButton.IsEnabled = hasDoc;
         ZoomOutButton.IsEnabled = hasDoc;
-        FitToWidthButton.IsEnabled = hasDoc;
+        ZoomPercentButton.IsEnabled = hasDoc;
 
         PageIndicatorText.Text = doc is not null ? $"{doc.CurrentPageNumber} / {doc.PageCount}" : "0 / 0";
         ZoomPercentText.Text = isPageBrowser
             ? _viewModel.PageBrowserZoomPercentText
             : doc?.ZoomPercentText ?? "100%";
-        var zoomCenterLabel = _resourceService.GetString(isPageBrowser ? "ZoomResetLabel" : "ZoomFitWidthLabel");
-        AutomationProperties.SetName(FitToWidthButton, zoomCenterLabel);
-        ToolTipService.SetToolTip(FitToWidthButton, zoomCenterLabel);
+        var zoomResetLabel = _resourceService.GetString("ZoomResetLabel");
+        AutomationProperties.SetName(ZoomPercentButton, zoomResetLabel);
+        ToolTipService.SetToolTip(ZoomPercentButton, zoomResetLabel);
         StatusMessageText.Text = _viewModel.StatusMessage;
         UpdateViewModeToggleVisual();
 

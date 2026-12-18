@@ -21,8 +21,20 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        var selection = await ShowTextExportDialogAsync(document);
-        if (selection is null)
+        await ExportTextForDocumentAsync(document);
+    }
+
+    private async Task ExportTextForDocumentAsync(DocumentTabViewModel document, int? defaultPageIndex = null)
+    {
+        if (!ReferenceEquals(_viewModel.ActiveDocument, document))
+        {
+            return;
+        }
+
+        var selection = await ShowTextExportDialogAsync(document, defaultPageIndex);
+        if (selection is null
+            || !ReferenceEquals(_viewModel.ActiveDocument, document)
+            || selection.PageIndices.Any(index => index < 0 || index >= document.PageCount))
         {
             return;
         }
@@ -34,7 +46,9 @@ public sealed partial class MainWindow : Window
             format => _dialogService.PickSaveTextExportFileAsync(baseName, format));
     }
 
-    private async Task<TextExportSelection?> ShowTextExportDialogAsync(DocumentTabViewModel document)
+    private async Task<TextExportSelection?> ShowTextExportDialogAsync(
+        DocumentTabViewModel document,
+        int? defaultPageIndex = null)
     {
         var xamlRoot = RootGrid.XamlRoot;
         if (xamlRoot is null)
@@ -60,24 +74,27 @@ public sealed partial class MainWindow : Window
             HorizontalAlignment = HorizontalAlignment.Left
         };
 
-        var selectedPageNumber = document.SelectedPageIndex + 1;
-        var hasCurrentPage = selectedPageNumber >= 1 && selectedPageNumber <= document.PageCount;
+        var targetPageIndex = defaultPageIndex ?? document.SelectedPageIndex;
+        var hasCurrentPage = targetPageIndex >= 0 && targetPageIndex < document.PageCount;
+        var selectedPageNumber = hasCurrentPage ? targetPageIndex + 1 : 0;
         var currentRangeLabel = hasCurrentPage
             ? _resourceService.Format("TextExportRangeCurrentFormat", selectedPageNumber)
             : _resourceService.GetString("TextExportRangeCurrent");
+        var defaultToCurrentPage = defaultPageIndex.HasValue && hasCurrentPage;
 
         const string rangeGroupName = "TextExportRange";
         var allRangeRadio = new RadioButton
         {
             Content = _resourceService.Format("TextExportRangeAllFormat", document.PageCount),
             GroupName = rangeGroupName,
-            IsChecked = true
+            IsChecked = !defaultToCurrentPage
         };
         var currentRangeRadio = new RadioButton
         {
             Content = currentRangeLabel,
             GroupName = rangeGroupName,
-            IsEnabled = hasCurrentPage
+            IsEnabled = hasCurrentPage,
+            IsChecked = defaultToCurrentPage
         };
         var customRangeRadio = new RadioButton
         {
@@ -165,8 +182,7 @@ public sealed partial class MainWindow : Window
 
             if (currentRangeRadio.IsChecked == true)
             {
-                var currentIndex = document.SelectedPageIndex;
-                if (currentIndex < 0 || currentIndex >= document.PageCount)
+                if (targetPageIndex < 0 || targetPageIndex >= document.PageCount)
                 {
                     rangeErrorText.Text = _resourceService.GetString("TextExportRangeNoCurrentPage");
                     rangeErrorText.Visibility = Visibility.Visible;
@@ -174,7 +190,7 @@ public sealed partial class MainWindow : Window
                     return;
                 }
 
-                selectedIndices = [currentIndex];
+                selectedIndices = [targetPageIndex];
                 return;
             }
 

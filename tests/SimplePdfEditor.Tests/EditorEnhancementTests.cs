@@ -169,16 +169,6 @@ public sealed class EditorEnhancementTests
     }
 
     [Fact]
-    public void ZoomFit_CalculatesFitWidthZoomWithinLimits()
-    {
-        Assert.Equal(1.0, ZoomFitHelper.CalculateFitWidthZoom(1024, 1000, 0.25, 4.0));
-        Assert.Equal(0.5, ZoomFitHelper.CalculateFitWidthZoom(524, 1000, 0.25, 4.0));
-        Assert.Equal(0.25, ZoomFitHelper.CalculateFitWidthZoom(100, 1000, 0.25, 4.0));
-        Assert.Equal(4.0, ZoomFitHelper.CalculateFitWidthZoom(10000, 1000, 0.25, 4.0));
-        Assert.Equal(1.0, ZoomFitHelper.CalculateFitWidthZoom(0, 1000, 0.25, 4.0));
-    }
-
-    [Fact]
     public void DocumentTab_MosaicAnnotation_CloneAndUndoRedoPreserveImageBytes()
     {
         var vm = new DocumentTabViewModel("sample.pdf", [new PdfPageModel()], 1.0);

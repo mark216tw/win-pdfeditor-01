@@ -128,7 +128,6 @@ public sealed partial class MainWindow : Window
         var doc = _viewModel.ActiveDocument;
         if (doc is null || _pageHosts.Count != doc.Pages.Count)
         {
-            _pendingFitWidthPageIndex = -1;
             ClearZoomAnchor();
             await RebuildPageHostsAsync(scrollToSelectedPage: true);
             return;
@@ -175,38 +174,7 @@ public sealed partial class MainWindow : Window
             : PageViewportHost.ActualHeight;
         double? targetViewTop = null;
 
-        if (_pendingFitWidthPageIndex >= 0)
-        {
-            var fitPageIndex = Math.Clamp(_pendingFitWidthPageIndex, 0, _pageHosts.Count - 1);
-            _pendingFitWidthPageIndex = -1;
-            ClearZoomAnchor();
-            var pageHeights = _pageHosts.Select(h => h.DisplayHeight).ToList();
-            var targetY = ViewportZoomAnchorCalculator.CalculatePageTop(pageHeights, PageSpacing, fitPageIndex);
-            var currentH = _pendingScrollTargetOffset?.Horizontal ?? PageScrollViewer.HorizontalOffset;
-            _pendingScrollTargetOffset = (currentH, targetY);
-            _isPendingScrollTargetQueued = true;
-            targetViewTop = targetY;
-
-            var activeDoc = doc;
-            DispatcherQueue.TryEnqueue(() =>
-            {
-                if (token.IsCancellationRequested || !ReferenceEquals(_viewModel.ActiveDocument, activeDoc))
-                {
-                    return;
-                }
-
-                _isPendingScrollTargetQueued = false;
-                PageScrollViewer.UpdateLayout();
-                var changed = PageScrollViewer.ChangeView(null, targetY, null, disableAnimation: true);
-                if (!changed || Math.Abs(PageScrollViewer.VerticalOffset - targetY) < 1.0)
-                {
-                    _pendingScrollTargetOffset = null;
-                }
-
-                ScheduleVisiblePagesRender();
-            });
-        }
-        else if (_pendingZoomAnchor is { } anchor && anchor.PageIndex >= 0 && anchor.PageIndex < _pageHosts.Count)
+        if (_pendingZoomAnchor is { } anchor && anchor.PageIndex >= 0 && anchor.PageIndex < _pageHosts.Count)
         {
             ClearZoomAnchor();
             var pageSizes = _pageHosts.Select(h => (h.DisplayWidth, h.DisplayHeight)).ToList();

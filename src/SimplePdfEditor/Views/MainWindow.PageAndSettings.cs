@@ -143,13 +143,23 @@ public sealed partial class MainWindow : Window
     private async void ClearAnnotations_Click(object sender, RoutedEventArgs e)
     {
         var doc = _viewModel.ActiveDocument;
-        if (doc?.ClearCurrentPageAnnotations() == true)
+        if (doc is not null)
         {
-            ClearAnnotationSelection(renderPrevious: false);
-            if (doc.SelectedPageIndex >= 0 && doc.SelectedPageIndex < _pageHosts.Count)
-            {
-                await RenderAnnotationOverlayAsync(_pageHosts[doc.SelectedPageIndex]);
-            }
+            await ClearPageAnnotationsAsync(doc, doc.SelectedPageIndex);
+        }
+    }
+
+    private async Task ClearPageAnnotationsAsync(DocumentTabViewModel doc, int pageIndex)
+    {
+        if (!TryActivateContextPage(doc, pageIndex) || !doc.ClearCurrentPageAnnotations())
+        {
+            return;
+        }
+
+        ClearAnnotationSelection(renderPrevious: false);
+        if (doc.SelectedPageIndex >= 0 && doc.SelectedPageIndex < _pageHosts.Count)
+        {
+            await RenderAnnotationOverlayAsync(_pageHosts[doc.SelectedPageIndex]);
         }
     }
 
@@ -1000,44 +1010,6 @@ public sealed partial class MainWindow : Window
     private void ZoomOut_Click(object sender, RoutedEventArgs e) => _viewModel.ZoomOut();
 
     private void ResetZoom_Click(object sender, RoutedEventArgs e) => _viewModel.ResetZoom();
-
-    private void FitToWindow_Click(object sender, RoutedEventArgs e) => ApplyFitToWidth();
-
-    private void ApplyFitToWidth()
-    {
-        var doc = _viewModel.ActiveDocument;
-        if (doc is null || doc.Pages.Count == 0)
-        {
-            return;
-        }
-
-        if (_viewModel.IsPageBrowserMode)
-        {
-            _viewModel.ResetZoom();
-            return;
-        }
-
-        var pageIndex = Math.Clamp(doc.SelectedPageIndex, 0, doc.Pages.Count - 1);
-        var page = doc.Pages[pageIndex].Model;
-        var viewportWidth = PageScrollViewer.ViewportWidth > 0
-            ? PageScrollViewer.ViewportWidth
-            : PageViewportHost.ActualWidth;
-        var pageDisplayWidth = page.EffectiveWidthPoints * PageDisplayScale;
-        var targetZoom = ZoomFitHelper.CalculateFitWidthZoom(
-            viewportWidth,
-            pageDisplayWidth,
-            _viewModel.MinZoom,
-            _viewModel.MaxZoom);
-
-        if (Math.Abs(doc.ZoomFactor - targetZoom) < 0.0001)
-        {
-            ScrollToPage(pageIndex, disableAnimation: true);
-            return;
-        }
-
-        _pendingFitWidthPageIndex = pageIndex;
-        doc.ZoomFactor = targetZoom;
-    }
 
     private void ToggleSidebar_Click(object sender, RoutedEventArgs e) =>
         _viewModel.IsSidebarOpen = !_viewModel.IsSidebarOpen;

@@ -45,8 +45,8 @@
                 <MenuFlyoutItem x:Name="MenuSplitItem" x:Uid="MenuFileSplit" Click="ExportCurrentPage_Click" />
                 <MenuFlyoutItem x:Name="MenuExportFlattenedItem" x:Uid="MenuFileExportFlattened" Click="ExportFlattenedPdf_Click" />
                 <MenuFlyoutSubItem x:Name="MenuExportImage" x:Uid="MenuFileExportImage">
-                    <MenuFlyoutItem x:Name="MenuExportPngItem" x:Uid="MenuFileExportPng" Click="ExportCurrentPagePng_Click" />
                     <MenuFlyoutItem x:Name="MenuExportJpgItem" x:Uid="MenuFileExportJpg" Click="ExportCurrentPageJpg_Click" />
+                    <MenuFlyoutItem x:Name="MenuExportPngItem" x:Uid="MenuFileExportPng" Click="ExportCurrentPagePng_Click" />
                 </MenuFlyoutSubItem>
                 <MenuFlyoutItem x:Name="MenuExportTextItem" x:Uid="MenuFileExportText" Click="ExportText_Click" />
                 <MenuFlyoutSeparator />
@@ -1132,16 +1132,16 @@
                         Height="24"
                         Padding="0" />
                     <Button
-                        x:Name="FitToWidthButton"
-                        x:Uid="ToolbarZoomFitWidth"
-                        AutomationProperties.Name="符合寬度"
+                        x:Name="ZoomPercentButton"
+                        x:Uid="ToolbarZoomReset"
+                        AutomationProperties.Name="重設縮放 (100%)"
                         Background="Transparent"
                         BorderThickness="0"
-                        Click="FitToWindow_Click"
+                        Click="ResetZoom_Click"
                         Height="24"
                         MinWidth="0"
                         Padding="4,0"
-                        ToolTipService.ToolTip="符合寬度">
+                        ToolTipService.ToolTip="重設縮放 (100%)">
                         <TextBlock
                             x:Name="ZoomPercentText"
                             Style="{StaticResource AppBodyTextStyle}"

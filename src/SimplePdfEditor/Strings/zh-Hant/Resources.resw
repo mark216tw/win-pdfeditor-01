@@ -90,7 +90,7 @@
   <data name="ToolbarMosaic.ToolTipService.ToolTip" xml:space="preserve"><value>馬賽克（M，按住拖曳選取範圍）</value></data>
   <data name="ToolbarDeleteAnnotation.Label" xml:space="preserve"><value>刪除標註</value></data>
   <data name="ToolbarDeleteAnnotation.ToolTipService.ToolTip" xml:space="preserve"><value>刪除選取標註</value></data>
-  <data name="ToolbarZoomFitWidth.ToolTipService.ToolTip" xml:space="preserve"><value>符合寬度</value></data>
+  <data name="ToolbarZoomReset.ToolTipService.ToolTip" xml:space="preserve"><value>重設縮放 (100%)</value></data>
   <data name="ToolbarImage.Label" xml:space="preserve"><value>圖片</value></data>
   <data name="ToolbarRotateLeft.Label" xml:space="preserve"><value>左旋</value></data>
   <data name="ToolbarRotateRight.Label" xml:space="preserve"><value>右旋</value></data>
@@ -151,7 +151,6 @@
   <data name="PageJumpItemFormat" xml:space="preserve"><value>第 {0} 頁</value></data>
   <data name="ViewModeSwitchToPageBrowser" xml:space="preserve"><value>切換至頁面瀏覽</value></data>
   <data name="ViewModeSwitchToStandard" xml:space="preserve"><value>切換至標準檢視</value></data>
-  <data name="ZoomFitWidthLabel" xml:space="preserve"><value>符合寬度</value></data>
   <data name="ZoomResetLabel" xml:space="preserve"><value>重設縮放 (100%)</value></data>
   <data name="PageBrowserHeader.Text" xml:space="preserve"><value>頁面瀏覽</value></data>
   <data name="PageBrowserHint.Text" xml:space="preserve"><value>拖曳頁面縮圖可調整順序；Ctrl+滾輪或使用右下角縮放按鈕可調整頁面大小；雙擊頁面縮圖即可回到標準檢視並開啟該頁</value></data>
@@ -331,7 +330,6 @@
   <data name="ToolbarSelectText.ToolTipService.ToolTip" xml:space="preserve"><value>選取文字（S，按住左鍵拖曳選取，Ctrl+C 或右鍵複製）</value></data>
   <data name="MenuEditCopySelectedText.Text" xml:space="preserve"><value>複製選取文字</value></data>
   <data name="TextSelectionMenuCopy" xml:space="preserve"><value>複製選取文字 (Ctrl+C)</value></data>
-  <data name="TextSelectionMenuSelectAll" xml:space="preserve"><value>全選本頁文字 (Ctrl+A)</value></data>
   <data name="TextSelectionMenuClear" xml:space="preserve"><value>取消選取</value></data>
   <data name="StatusTextSelectedFormat" xml:space="preserve"><value>已選取 {0} 個字元（按 Ctrl+C 或右鍵複製）</value></data>
 
@@ -363,12 +361,13 @@
   <data name="PageContextMenuOpenPage" xml:space="preserve"><value>開啟此頁</value></data>
   <data name="PageContextMenuCopyText" xml:space="preserve"><value>複製本頁文字</value></data>
   <data name="PageContextMenuSelectAllText" xml:space="preserve"><value>全選本頁文字</value></data>
-  <data name="PageContextMenuZoomIn" xml:space="preserve"><value>放大</value></data>
-  <data name="PageContextMenuZoomOut" xml:space="preserve"><value>縮小</value></data>
-  <data name="PageContextMenuFitWidth" xml:space="preserve"><value>符合寬度</value></data>
-  <data name="PageContextMenuActualSize" xml:space="preserve"><value>實際大小 (100%)</value></data>
   <data name="PageContextMenuRotateLeft" xml:space="preserve"><value>向左旋轉 90°</value></data>
   <data name="PageContextMenuRotateRight" xml:space="preserve"><value>向右旋轉 90°</value></data>
+  <data name="PageContextMenuExportImage" xml:space="preserve"><value>匯出目前頁面為圖片</value></data>
+  <data name="PageContextMenuExportPng" xml:space="preserve"><value>PNG 圖片...</value></data>
+  <data name="PageContextMenuExportJpg" xml:space="preserve"><value>JPG 圖片...</value></data>
+  <data name="PageContextMenuExportText" xml:space="preserve"><value>匯出文字...</value></data>
   <data name="PageContextMenuExportPdf" xml:space="preserve"><value>匯出此頁為 PDF...</value></data>
   <data name="PageContextMenuPrint" xml:space="preserve"><value>列印此頁...</value></data>
+  <data name="PageContextMenuClearAnnotations" xml:space="preserve"><value>移除頁面註解</value></data>
 </root>
