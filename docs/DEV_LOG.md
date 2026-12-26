@@ -4,6 +4,25 @@
 
 ---
 
+## 2026-12-26 - v1.21.0（頁籤 Hover 顯示完整檔案路徑）
+
+### 目標
+滑鼠移到文件頁籤上時，顯示完整檔案路徑。
+
+### 變更
+- `Views/MainWindow.xaml.cs`：新增 `GetTabToolTip` 輔助方法（`FilePath` 為空白時回傳 `null`）；於 `SyncDocumentTabs()` 建立 `TabViewItem` 與 `UpdateTabHeader()` 更新頁籤標題時，同步呼叫 `ToolTipService.SetToolTip` 設定完整檔案路徑。`DocumentTabViewModel.FilePath` 已有 `[NotifyPropertyChangedFor(nameof(DisplayTitle))]`，另存新檔後會自動觸發 `UpdateTabHeader`。
+- 更新 `CHANGELOG.md`、`RELEASE_NOTES.md`、`README.md`、`docs/USER_GUIDE.md`；版本由 `1.20.0` 更新為 `1.21.0`（`AssemblyVersion`／`FileVersion` 同步為 `1.21.0.0`）。
+
+### 問題與解法
+- 先前一次建置曾於 `csc` 階段遭取消（`MSB5021`），重跑後正常；`dotnet build`（x64 Debug）0 警告 0 錯誤，`dotnet test` 141 項全數通過，`dotnet format --verify-no-changes` 無差異。
+- 以非自包含（framework-dependent）發佈 x64 與 ARM64 版本，產出 `SimplePdfEditor-v1.21.0-win-x64.zip`、`SimplePdfEditor-v1.21.0-win-arm64.zip` 並上傳 GitHub Release。
+
+### 待辦
+- 實機確認頁籤 Hover 與另存新檔後的 ToolTip 更新（含路徑過長時的顯示）。
+- ARM64 版尚未於 ARM64 裝置實測。
+
+---
+
 ## 2026-12-18 - v1.20.0（調整圖片匯出子選單順序、右鍵新增移除頁面註解）
 
 ### 目標

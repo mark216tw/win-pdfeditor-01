@@ -656,6 +656,7 @@ public sealed partial class MainWindow : Window
                     Tag = doc,
                     IconSource = new SymbolIconSource { Symbol = Symbol.Document }
                 };
+                ToolTipService.SetToolTip(item, GetTabToolTip(doc));
                 DocumentTabView.TabItems.Add(item);
             }
 
@@ -686,10 +687,14 @@ public sealed partial class MainWindow : Window
             if (tabObj is TabViewItem tabItem && ReferenceEquals(tabItem.Tag, document))
             {
                 tabItem.Header = document.DisplayTitle;
+                ToolTipService.SetToolTip(tabItem, GetTabToolTip(document));
                 break;
             }
         }
     }
+
+    private static string? GetTabToolTip(DocumentTabViewModel document) =>
+        string.IsNullOrWhiteSpace(document.FilePath) ? null : document.FilePath;
 
     private void UpdateUiState()
     {
