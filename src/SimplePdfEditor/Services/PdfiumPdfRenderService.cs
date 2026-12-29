@@ -218,7 +218,7 @@ public sealed class PdfiumPdfRenderService : IPdfRenderService, IDisposable
                         width,
                         height,
                         0,
-                        PdfiumNative.FPDF_ANNOT | PdfiumNative.FPDF_LCD_TEXT);
+                        PdfiumNative.FPDF_ANNOT);
 
                     return new RenderedPageBitmap(pixels, width, height);
                 }

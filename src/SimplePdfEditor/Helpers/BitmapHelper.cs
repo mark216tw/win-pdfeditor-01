@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices.WindowsRuntime;
+using Com.Mark.SimplePdfEditor.Models;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
@@ -19,6 +20,25 @@ public static class BitmapHelper
         var bitmap = new BitmapImage();
         await bitmap.SetSourceAsync(randomAccessStream);
         return bitmap;
+    }
+
+    public static async Task<RenderedPageBitmap?> DecodeBgraAsync(byte[]? imageBytes)
+    {
+        if (imageBytes is null || imageBytes.Length == 0)
+        {
+            return null;
+        }
+
+        using var memoryStream = new MemoryStream(imageBytes, writable: false);
+        using var randomAccessStream = memoryStream.AsRandomAccessStream();
+        var decoder = await BitmapDecoder.CreateAsync(randomAccessStream);
+        var pixels = await decoder.GetPixelDataAsync(
+            BitmapPixelFormat.Bgra8,
+            BitmapAlphaMode.Premultiplied,
+            new BitmapTransform(),
+            ExifOrientationMode.IgnoreExifOrientation,
+            ColorManagementMode.DoNotColorManage);
+        return new RenderedPageBitmap(pixels.DetachPixelData(), (int)decoder.PixelWidth, (int)decoder.PixelHeight);
     }
 
     public static WriteableBitmap? FromBgraPixels(byte[]? bgraPixels, int width, int height)

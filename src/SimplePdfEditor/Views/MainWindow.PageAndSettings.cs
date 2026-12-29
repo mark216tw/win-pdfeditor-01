@@ -166,13 +166,13 @@ public sealed partial class MainWindow : Window
     private void RotateLeft_Click(object sender, RoutedEventArgs e)
     {
         _viewModel.ActiveDocument?.RotateCurrentPage(-90);
-        _ = RebuildPageHostsAsync(scrollToSelectedPage: true);
+        _ = RebuildPageHostsAsync(scrollToSelectedPage: true, renderThumbnailsAfter: true);
     }
 
     private void RotateRight_Click(object sender, RoutedEventArgs e)
     {
         _viewModel.ActiveDocument?.RotateCurrentPage(90);
-        _ = RebuildPageHostsAsync(scrollToSelectedPage: true);
+        _ = RebuildPageHostsAsync(scrollToSelectedPage: true, renderThumbnailsAfter: true);
     }
 
     private void MovePageUp_Click(object sender, RoutedEventArgs e)

@@ -23,6 +23,8 @@ public sealed partial class PageThumbnailViewModel : ObservableObject
 
     public uint RenderedThumbnailWidth { get; set; }
 
+    public int RenderedThumbnailRotation { get; set; }
+
     partial void OnThumbnailImageChanged(ImageSource? value)
     {
         if (value is null)

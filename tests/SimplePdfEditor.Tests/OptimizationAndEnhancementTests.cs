@@ -25,16 +25,11 @@ public sealed class OptimizationAndEnhancementTests
     }
 
     [Fact]
-    public void RenderScaleHelper_CalculateTargetRasterWidth_ScalesByDpiAndBuckets()
+    public void RenderScaleHelper_CalculateTargetRasterWidth_MatchesPhysicalPixels()
     {
-        var width100 = RenderScaleHelper.CalculateTargetRasterWidth(600, 1.0);
-        var width100SlightlyChanged = RenderScaleHelper.CalculateTargetRasterWidth(602, 1.0);
-        var width200 = RenderScaleHelper.CalculateTargetRasterWidth(600, 2.0);
-
-        Assert.Equal(0u, width100 % RenderScaleHelper.RasterWidthBucket);
-        Assert.Equal(width100, width100SlightlyChanged);
-        Assert.True(width200 > width100);
-        Assert.Equal(1216u, width200);
+        Assert.Equal(600u, RenderScaleHelper.CalculateTargetRasterWidth(600, 1.0));
+        Assert.Equal(1116u, RenderScaleHelper.CalculateTargetRasterWidth(744.0625, 1.5));
+        Assert.Equal(1200u, RenderScaleHelper.CalculateTargetRasterWidth(600, 2.0));
     }
 
     [Fact]

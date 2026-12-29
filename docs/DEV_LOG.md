@@ -4,6 +4,23 @@
 
 ---
 
+## 2026-12-29 - v1.21.1（修正頁面文字模糊）
+
+### 目標
+修正中央瀏覽區 PDF 頁面文字模糊。
+
+### 變更
+- `Helpers/RenderScaleHelper.cs`：點陣寬度改為 `顯示寬度 × RasterizationScale` 四捨五入，移除 64px 進位（原本會造成非整數比例的二次縮放）。
+- `Services/PdfiumPdfRenderService.cs`、`PdfiumNative.cs`：移除 `FPDF_LCD_TEXT`（子像素渲染的圖片經縮放／旋轉會產生彩邊）。
+- `Views/MainWindow.xaml.cs`：`XamlRoot.Changed` 時重新渲染可視頁面。
+- 更新對應單元測試；版本 `1.21.1`。
+
+### 待辦／已知限制
+- 實機量測（125% 縮放、100% 檢視）：畫面像素與 PDFium 輸出完全一致，已無二次縮放。
+- 小字仍偏淡模糊，來自 PDFium 灰階反鋸齒（細筆畫呈淺灰）；使用者選擇中度加深（gamma 1.4，`Helpers/ScreenToneHelper.cs`），僅套用於畫面頁面與縮圖；頁面中的圖片也會略深。
+- 超過 3200px 寬（高倍縮放）仍會由畫面放大。
+- 旋轉頁面顯示：原以 `RotateTransform` 旋轉已拉伸的圖片，90°／270° 會變形，縮圖則未套用旋轉。改為以 `Helpers/BitmapRotationHelper.cs` 直接旋轉像素（頁面與縮圖共用），旋轉後重新渲染縮圖。註解座標處理未變更，尚未實機確認。
+
 ## 2026-12-26 - v1.21.0（頁籤 Hover 顯示完整檔案路徑）
 
 ### 目標

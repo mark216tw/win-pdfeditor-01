@@ -8,7 +8,6 @@ internal static class PdfiumNative
 
     internal const int FPDFBitmap_BGRA = 4;
     internal const int FPDF_ANNOT = 0x01;
-    internal const int FPDF_LCD_TEXT = 0x02;
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern void FPDF_InitLibrary();

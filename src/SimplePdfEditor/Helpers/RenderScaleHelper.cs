@@ -4,7 +4,6 @@ public static class RenderScaleHelper
 {
     public const uint MinRasterWidth = 256;
     public const uint MaxRasterWidth = 3200;
-    public const uint RasterWidthBucket = 64;
 
     public static uint CalculateTargetRasterWidth(double displayWidth, double rasterizationScale)
     {
@@ -17,8 +16,8 @@ public static class RenderScaleHelper
             ? 1.0
             : Math.Clamp(rasterizationScale, 1.0, 4.0);
         var raw = Math.Clamp(displayWidth * safeScale, MinRasterWidth, MaxRasterWidth);
-        var quantized = Math.Ceiling(raw / RasterWidthBucket) * RasterWidthBucket;
-        return (uint)Math.Clamp(quantized, MinRasterWidth, MaxRasterWidth);
+        // 點陣寬度須與螢幕實際像素 1:1，任何再次縮放都會讓文字模糊
+        return (uint)Math.Round(raw, MidpointRounding.AwayFromZero);
     }
 
     public static IReadOnlyList<int> BuildOutwardPageOrder(int pageCount, int centerIndex)

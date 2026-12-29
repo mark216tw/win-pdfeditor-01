@@ -549,7 +549,6 @@ public sealed partial class MainWindow : Window
         if (pageModel.IsBlankPage)
         {
             host.PageImage.Source = null;
-            host.PageImage.RenderTransform = null;
             if (forceRefreshOverlays || !host.IsOverlayRendered)
             {
                 await RenderAnnotationOverlayAsync(host);
@@ -559,7 +558,9 @@ public sealed partial class MainWindow : Window
         }
 
         var rasterScale = Content?.XamlRoot?.RasterizationScale ?? 1.0;
-        var targetRasterWidth = RenderScaleHelper.CalculateTargetRasterWidth(host.DisplayWidth, rasterScale);
+        // 渲染在旋轉前進行，90／270 度時來源寬度對應畫面上的高度
+        var sourceDisplayWidth = pageModel.RotationDegrees % 180 == 0 ? host.DisplayWidth : host.DisplayHeight;
+        var targetRasterWidth = RenderScaleHelper.CalculateTargetRasterWidth(sourceDisplayWidth, rasterScale);
         var needsImageRender = host.PageImage.Source is null
             || host.RenderedRasterWidth != targetRasterWidth
             || host.RenderedRotation != pageModel.RotationDegrees;
@@ -576,11 +577,10 @@ public sealed partial class MainWindow : Window
             host.RenderingRotation = pageModel.RotationDegrees;
             try
             {
-                ImageSource? renderedSource = null;
-                var bgra = await _renderService.RenderPageBgraAsync(
-                    pageModel.SourceFilePath!,
-                    pageModel.SourcePageIndex,
+                var renderedSource = await RenderPageSourceAsync(
+                    pageModel,
                     targetRasterWidth,
+                    pageModel.RotationDegrees,
                     token);
 
                 if (token.IsCancellationRequested || host.RenderGeneration != renderGeneration || !IsHostMaterialized(host))
@@ -588,36 +588,7 @@ public sealed partial class MainWindow : Window
                     return;
                 }
 
-                if (bgra is not null)
-                {
-                    renderedSource = BitmapHelper.FromBgraPixels(bgra.BgraPixels, bgra.Width, bgra.Height);
-                }
-                else
-                {
-                    var bytes = await _renderService.RenderPageAsync(
-                        pageModel.SourceFilePath!,
-                        pageModel.SourcePageIndex,
-                        targetRasterWidth,
-                        token);
-
-                    if (token.IsCancellationRequested || host.RenderGeneration != renderGeneration || !IsHostMaterialized(host))
-                    {
-                        return;
-                    }
-
-                    renderedSource = await BitmapHelper.FromBytesAsync(bytes);
-                }
-
-                if (token.IsCancellationRequested || host.RenderGeneration != renderGeneration || !IsHostMaterialized(host))
-                {
-                    return;
-                }
-
                 host.PageImage.Source = renderedSource;
-                host.PageImage.RenderTransformOrigin = new Point(0.5, 0.5);
-                host.PageImage.RenderTransform = pageModel.RotationDegrees == 0
-                    ? null
-                    : new RotateTransform { Angle = pageModel.RotationDegrees };
                 host.RenderedRasterWidth = targetRasterWidth;
                 host.RenderedRotation = pageModel.RotationDegrees;
             }
@@ -643,6 +614,41 @@ public sealed partial class MainWindow : Window
         {
             await RenderAnnotationOverlayAsync(host);
         }
+    }
+
+    /// <summary>渲染來源頁面供畫面顯示（套用尚未存檔的旋轉與中度加深）；<paramref name="targetWidth"/> 為旋轉前的寬度。</summary>
+    private async Task<ImageSource?> RenderPageSourceAsync(
+        PdfPageModel pageModel,
+        uint targetWidth,
+        int rotationDegrees,
+        CancellationToken token)
+    {
+        var bgra = await _renderService.RenderPageBgraAsync(
+            pageModel.SourceFilePath!,
+            pageModel.SourcePageIndex,
+            targetWidth,
+            token);
+
+        if (bgra is null)
+        {
+            var bytes = await _renderService.RenderPageAsync(
+                pageModel.SourceFilePath!,
+                pageModel.SourcePageIndex,
+                targetWidth,
+                token);
+            bgra = await BitmapHelper.DecodeBgraAsync(bytes);
+        }
+
+        if (bgra is null)
+        {
+            return null;
+        }
+
+        var rendered = bgra;
+        var display = await Task.Run(
+            () => ScreenToneHelper.Darken(BitmapRotationHelper.Rotate(rendered, rotationDegrees)),
+            token);
+        return BitmapHelper.FromBgraPixels(display.BgraPixels, display.Width, display.Height);
     }
 
     private void ScrollToPage(int pageIndex, bool disableAnimation)
@@ -1102,46 +1108,24 @@ public sealed partial class MainWindow : Window
             }
 
             if (pageVm.Model.IsBlankPage
-                || (pageVm.ThumbnailImage is not null && pageVm.RenderedThumbnailWidth >= targetThumbnailWidth))
+                || (pageVm.ThumbnailImage is not null
+                    && pageVm.RenderedThumbnailWidth >= targetThumbnailWidth
+                    && pageVm.RenderedThumbnailRotation == pageVm.Model.RotationDegrees))
             {
                 continue;
             }
 
             try
             {
-                ImageSource? thumbSource = null;
-                var bgra = await _renderService.RenderPageBgraAsync(
-                    pageVm.Model.SourceFilePath!,
-                    pageVm.Model.SourcePageIndex,
-                    targetThumbnailWidth,
-                    token);
-
+                var rotation = pageVm.Model.RotationDegrees;
+                var thumbSource = await RenderPageSourceAsync(pageVm.Model, targetThumbnailWidth, rotation, token);
                 if (token.IsCancellationRequested)
                 {
                     return;
                 }
 
-                if (bgra is not null)
-                {
-                    thumbSource = BitmapHelper.FromBgraPixels(bgra.BgraPixels, bgra.Width, bgra.Height);
-                }
-                else
-                {
-                    var bytes = await _renderService.RenderPageAsync(
-                        pageVm.Model.SourceFilePath!,
-                        pageVm.Model.SourcePageIndex,
-                        targetThumbnailWidth,
-                        token);
-
-                    if (token.IsCancellationRequested)
-                    {
-                        return;
-                    }
-
-                    thumbSource = await BitmapHelper.FromBytesAsync(bytes);
-                }
-
                 pageVm.ThumbnailImage = thumbSource;
+                pageVm.RenderedThumbnailRotation = rotation;
                 pageVm.RenderedThumbnailWidth = targetThumbnailWidth;
             }
             catch (OperationCanceledException)

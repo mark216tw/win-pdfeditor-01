@@ -223,6 +223,12 @@ public sealed partial class MainWindow : Window
             }
         };
 
+        if (Content is FrameworkElement root)
+        {
+            // 移到不同 DPI 的螢幕或變更顯示縮放時，需依新比例重新渲染頁面
+            root.Loaded += (_, _) => root.XamlRoot.Changed += (_, _) => ScheduleVisiblePagesRender();
+        }
+
         InitializeAnnotationStyleBar();
         _ = InitializeWindowAsync();
     }
