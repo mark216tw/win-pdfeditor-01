@@ -27,6 +27,19 @@ public sealed class PdfPageModel
 
     public double EffectiveHeightPoints => RotationDegrees % 180 == 0 ? BaseHeightPoints : BaseWidthPoints;
 
+    /// <summary>複製頁面模型並改用另一個來源檔案（頁碼不變）。</summary>
+    public PdfPageModel WithSource(string sourceFilePath) =>
+        new()
+        {
+            Id = Id,
+            SourceFilePath = sourceFilePath,
+            SourcePageIndex = SourcePageIndex,
+            RotationDegrees = RotationDegrees,
+            BaseWidthPoints = BaseWidthPoints,
+            BaseHeightPoints = BaseHeightPoints,
+            Annotations = Annotations.Select(a => a.Clone()).ToList()
+        };
+
     public PdfPageModel Clone(bool newIdentity = false)
     {
         return new PdfPageModel

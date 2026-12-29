@@ -27,7 +27,7 @@ public static class AnnotationStyleResolver
         return kind switch
         {
             AnnotationKind.Text => AnnotationStyleFeatures.Color | AnnotationStyleFeatures.Font | AnnotationStyleFeatures.Bold,
-            AnnotationKind.Highlight => AnnotationStyleFeatures.Color,
+            AnnotationKind.Highlight or AnnotationKind.Underline or AnnotationKind.Strikethrough => AnnotationStyleFeatures.Color,
             AnnotationKind.Ink => AnnotationStyleFeatures.Color | AnnotationStyleFeatures.Stroke,
             AnnotationKind.Rectangle or AnnotationKind.Ellipse => AnnotationStyleFeatures.Color | AnnotationStyleFeatures.Stroke,
             AnnotationKind.Mosaic => AnnotationStyleFeatures.MosaicIntensity,

@@ -66,6 +66,15 @@ public sealed partial class MainWindow : Window
             FrameworkElement? element = null;
             var positionAtBounds = true;
 
+            // 隨頁面旋轉的內容以旋轉前的寬高建立，再整體旋轉
+            var contentRotation = annotation.Kind is AnnotationKind.Text or AnnotationKind.Image or AnnotationKind.Mosaic
+                or AnnotationKind.Underline or AnnotationKind.Strikethrough
+                    ? AnnotationRotationHelper.Normalize(annotation.ContentRotation)
+                    : 0;
+            var isSideways = contentRotation is 90 or 270;
+            var innerWidth = isSideways ? height : width;
+            var innerHeight = isSideways ? width : height;
+
             switch (annotation.Kind)
             {
                 case AnnotationKind.Highlight:
@@ -125,8 +134,8 @@ public sealed partial class MainWindow : Window
 
                         element = new Image
                         {
-                            Width = width,
-                            Height = height,
+                            Width = innerWidth,
+                            Height = innerHeight,
                             Source = blurBitmap,
                             Stretch = Stretch.Fill
                         };
@@ -170,8 +179,8 @@ public sealed partial class MainWindow : Window
 
                         element = new Border
                         {
-                            Width = width,
-                            Height = height,
+                            Width = innerWidth,
+                            Height = innerHeight,
                             Background = new SolidColorBrush(Colors.Transparent),
                             BorderBrush = (Brush)Application.Current.Resources["AppBorderBrush"],
                             BorderThickness = new Thickness(1),
@@ -276,12 +285,31 @@ public sealed partial class MainWindow : Window
 
                     break;
 
+                case AnnotationKind.Underline:
+                case AnnotationKind.Strikethrough:
+                    var line = new Rectangle
+                    {
+                        Width = innerWidth,
+                        Height = MarkupLineHelper.GetThickness(innerHeight),
+                        Fill = strokeBrush,
+                        VerticalAlignment = VerticalAlignment.Top,
+                        Margin = new Thickness(0, MarkupLineHelper.GetTop(annotation.Kind, innerHeight), 0, 0)
+                    };
+                    element = new Grid
+                    {
+                        Width = innerWidth,
+                        Height = innerHeight,
+                        Background = new SolidColorBrush(Colors.Transparent),
+                        Children = { line }
+                    };
+                    break;
+
                 case AnnotationKind.Text:
                     var textDisplayFontSize = Math.Max(4.0, annotation.FontSize * displayScale);
                     element = new Border
                     {
-                        Width = width,
-                        Height = height,
+                        Width = innerWidth,
+                        Height = innerHeight,
                         Padding = new Thickness(0),
                         Background = (Brush)Application.Current.Resources["AppAccentSoftBrush"],
                         BorderBrush = strokeBrush,
@@ -306,6 +334,11 @@ public sealed partial class MainWindow : Window
             if (element is null)
             {
                 continue;
+            }
+
+            if (contentRotation != 0)
+            {
+                element = WrapRotated(element, width, height, innerWidth, innerHeight, contentRotation);
             }
 
             var capturedAnnotation = annotation;
@@ -388,6 +421,27 @@ public sealed partial class MainWindow : Window
                 AddSelectionAdorner(host, capturedAnnotation, capturedElement, left, top, width, height);
             }
         }
+    }
+
+    private static Grid WrapRotated(
+        FrameworkElement content,
+        double width,
+        double height,
+        double innerWidth,
+        double innerHeight,
+        int degrees)
+    {
+        content.RenderTransformOrigin = new Point(0.5, 0.5);
+        content.RenderTransform = new RotateTransform { Angle = degrees };
+        Canvas.SetLeft(content, (width - innerWidth) / 2.0);
+        Canvas.SetTop(content, (height - innerHeight) / 2.0);
+        return new Grid
+        {
+            Width = width,
+            Height = height,
+            Background = new SolidColorBrush(Colors.Transparent),
+            Children = { new Canvas { Children = { content } } }
+        };
     }
 
     private void AddSelectionAdorner(
@@ -727,6 +781,11 @@ public sealed partial class MainWindow : Window
         var scale = doc.ZoomFactor * PageDisplayScale;
         var boxWidth = Math.Max(MinEditableWidth, annotation.NormalizedWidth * host.DisplayWidth);
         var boxHeight = Math.Max(MinEditableHeight, annotation.NormalizedHeight * host.DisplayHeight);
+        if (annotation.ContentRotation is 90 or 270)
+        {
+            (boxWidth, boxHeight) = (boxHeight, boxWidth);
+        }
+
         var fittedDisplayFont = AnnotationLayoutHelper.CalculateFontSizeToFitBounds(
             updatedText,
             boxWidth,
@@ -1100,10 +1159,11 @@ public sealed partial class MainWindow : Window
                 && _editDragMode != AnnotationEditDragMode.Move)
             {
                 var scale = (_viewModel.ActiveDocument?.ZoomFactor ?? 1.0) * PageDisplayScale;
+                var sideways = _editDragAnnotation.ContentRotation is 90 or 270;
                 var fittedDisplayFont = AnnotationLayoutHelper.CalculateFontSizeToFitBounds(
                     _editDragAnnotation.Text,
-                    _editCurrentWidth,
-                    _editCurrentHeight,
+                    sideways ? _editCurrentHeight : _editCurrentWidth,
+                    sideways ? _editCurrentWidth : _editCurrentHeight,
                     AnnotationLayoutHelper.MinFontSize * scale,
                     AnnotationLayoutHelper.MaxFontSize * scale,
                     _editDragAnnotation.IsBold);
@@ -1275,6 +1335,7 @@ public sealed partial class MainWindow : Window
                             a.NormalizedWidth = normalizedWidth;
                             a.NormalizedHeight = normalizedHeight;
                             a.ImageBytes = patch;
+                            a.ContentRotation = 0;
                         });
                         mosaicRegenerated = true;
                     }
@@ -1297,7 +1358,11 @@ public sealed partial class MainWindow : Window
                 SyncStyleBarFromSelectedAnnotation();
             }
 
-            if (!moved || !hadAdorner || mosaicRegenerated || annotation?.Kind == AnnotationKind.Mosaic)
+            if (!moved
+                || !hadAdorner
+                || mosaicRegenerated
+                || annotation?.Kind == AnnotationKind.Mosaic
+                || annotation is { ContentRotation: not 0 })
             {
                 await RenderAnnotationOverlayAsync(host);
             }

@@ -142,6 +142,22 @@ public sealed partial class MainWindow : Window
                     CopyDirectSelectedText();
                 }
             });
+            foreach (var (key, symbol, kind) in new[]
+            {
+                ("TextSelectionMenuHighlight", Symbol.Highlight, AnnotationKind.Highlight),
+                ("TextSelectionMenuUnderline", Symbol.Underline, AnnotationKind.Underline),
+                ("TextSelectionMenuStrikethrough", Symbol.Remove, AnnotationKind.Strikethrough)
+            })
+            {
+                AddItem(key, symbol, () =>
+                {
+                    if (HasDirectTextSelection && _directTextSelectionPageIndex == pageIndex)
+                    {
+                        _ = ApplyTextMarkupAsync(kind);
+                    }
+                });
+            }
+
             AddItem("TextSelectionMenuClear", Symbol.ClearSelection, () =>
             {
                 if (HasDirectTextSelection && _directTextSelectionPageIndex == pageIndex)

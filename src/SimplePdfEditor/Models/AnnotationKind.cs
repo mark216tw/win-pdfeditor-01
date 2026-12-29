@@ -10,5 +10,7 @@ public enum AnnotationKind
     Ellipse,
     Mosaic,
     Image,
-    Watermark
+    Watermark,
+    Underline,
+    Strikethrough
 }

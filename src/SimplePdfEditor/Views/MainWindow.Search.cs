@@ -34,6 +34,7 @@ public sealed partial class MainWindow : Window
     private void RefreshRecentFilesUi()
     {
         MenuRecentFiles.Items.Clear();
+        RefreshEmptyStateRecentFiles();
         if (_viewModel.RecentFiles.Count == 0)
         {
             MenuRecentFiles.Items.Add(new MenuFlyoutItem
@@ -64,6 +65,27 @@ public sealed partial class MainWindow : Window
         };
         clearItem.Click += ClearRecentFiles_Click;
         MenuRecentFiles.Items.Add(clearItem);
+    }
+
+    private void RefreshEmptyStateRecentFiles()
+    {
+        const int maxItems = 5;
+        EmptyRecentList.Children.Clear();
+        foreach (var item in _viewModel.RecentFiles.Where(f => f.Exists).Take(maxItems))
+        {
+            var link = new HyperlinkButton
+            {
+                Content = new TextBlock { Text = item.FileName, TextTrimming = TextTrimming.CharacterEllipsis },
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Tag = item.FilePath
+            };
+            AutomationProperties.SetName(link, item.FileName);
+            ToolTipService.SetToolTip(link, item.FilePath);
+            link.Click += async (_, _) => await OpenRecentFileAsync(item.FilePath);
+            EmptyRecentList.Children.Add(link);
+        }
+
+        EmptyRecentPanel.Visibility = ToVisibility(EmptyRecentList.Children.Count > 0);
     }
 
     private async void RecentFileMenuItem_Click(object sender, RoutedEventArgs e)
@@ -742,6 +764,7 @@ public sealed partial class MainWindow : Window
             {
                 a.MosaicBlockSize = blockSize;
                 a.ImageBytes = patch;
+                a.ContentRotation = 0;
             }))
             {
                 await RenderAnnotationOverlayAsync(host);

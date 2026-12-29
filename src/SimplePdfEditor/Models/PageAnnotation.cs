@@ -39,6 +39,9 @@ public sealed class PageAnnotation
     /// <summary>旋轉角度（度，主要用於浮水印）。</summary>
     public double RotationDegrees { get; set; } = WatermarkLayoutHelper.DefaultRotationDegrees;
 
+    /// <summary>內容（文字／圖片／線條）隨頁面旋轉的角度（0 / 90 / 180 / 270，順時針）。</summary>
+    public int ContentRotation { get; set; }
+
     /// <summary>是否全頁平鋪重複（主要用於浮水印）。</summary>
     public bool IsTiled { get; set; }
 
@@ -71,6 +74,7 @@ public sealed class PageAnnotation
             StrokeThickness = StrokeThickness,
             Opacity = Opacity,
             RotationDegrees = RotationDegrees,
+            ContentRotation = ContentRotation,
             IsTiled = IsTiled,
             GroupId = GroupId,
             MosaicBlockSize = MosaicBlockSize,

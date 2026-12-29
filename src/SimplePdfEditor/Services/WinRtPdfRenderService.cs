@@ -154,13 +154,30 @@ public sealed class WinRtPdfRenderService : IPdfRenderService, IDisposable
                 .AsTask(cancellationToken)
                 .ConfigureAwait(false);
             var password = _passwordStore?.GetPassword(filePath);
-            var loaded = string.IsNullOrEmpty(password)
-                ? await PdfDocument.LoadFromFileAsync(storageFile)
-                    .AsTask(cancellationToken)
-                    .ConfigureAwait(false)
-                : await PdfDocument.LoadFromFileAsync(storageFile, password)
+            var stripped = await Task.Run(
+                () => AppAnnotationMarker.TryCreateStrippedCopy(filePath, password),
+                cancellationToken).ConfigureAwait(false);
+            PdfDocument loaded;
+            if (stripped is not null)
+            {
+                var memory = new InMemoryRandomAccessStream();
+                await memory.WriteAsync(stripped.AsBuffer()).AsTask(cancellationToken).ConfigureAwait(false);
+                memory.Seek(0);
+                loaded = await PdfDocument.LoadFromStreamAsync(memory)
                     .AsTask(cancellationToken)
                     .ConfigureAwait(false);
+            }
+            else
+            {
+                loaded = string.IsNullOrEmpty(password)
+                    ? await PdfDocument.LoadFromFileAsync(storageFile)
+                        .AsTask(cancellationToken)
+                        .ConfigureAwait(false)
+                    : await PdfDocument.LoadFromFileAsync(storageFile, password)
+                        .AsTask(cancellationToken)
+                        .ConfigureAwait(false);
+            }
+
             _documentCache[filePath] = loaded;
             TouchDocumentLru(filePath);
             return loaded;

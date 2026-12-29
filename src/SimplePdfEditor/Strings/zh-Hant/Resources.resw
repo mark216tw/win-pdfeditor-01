@@ -94,15 +94,15 @@
   <data name="ToolbarImage.Label" xml:space="preserve"><value>圖片</value></data>
   <data name="ToolbarRotateLeft.Label" xml:space="preserve"><value>左旋</value></data>
   <data name="ToolbarRotateRight.Label" xml:space="preserve"><value>右旋</value></data>
-  <data name="ToolbarInsertBlank.Label" xml:space="preserve"><value>插入空白頁</value></data>
-  <data name="ToolbarDeletePage.Label" xml:space="preserve"><value>刪除目前頁面</value></data>
-  <data name="ToolbarMovePageUp.Label" xml:space="preserve"><value>頁面往前移</value></data>
-  <data name="ToolbarMovePageDown.Label" xml:space="preserve"><value>頁面往後移</value></data>
-  <data name="ToolbarMerge.Label" xml:space="preserve"><value>合併 PDF</value></data>
-  <data name="ToolbarExportPage.Label" xml:space="preserve"><value>匯出目前頁面</value></data>
-  <data name="ToolbarWatermark.Label" xml:space="preserve"><value>加入浮水印</value></data>
-  <data name="ToolbarPageNumbers.Label" xml:space="preserve"><value>批次加入頁碼</value></data>
-  <data name="ToolbarClearAnnotations.Label" xml:space="preserve"><value>清除目前頁面註解</value></data>
+  <data name="ToolbarInsertBlank.Text" xml:space="preserve"><value>插入空白頁</value></data>
+  <data name="ToolbarDeletePage.Text" xml:space="preserve"><value>刪除目前頁面</value></data>
+  <data name="ToolbarMovePageUp.Text" xml:space="preserve"><value>頁面往前移</value></data>
+  <data name="ToolbarMovePageDown.Text" xml:space="preserve"><value>頁面往後移</value></data>
+  <data name="ToolbarMerge.Text" xml:space="preserve"><value>合併 PDF</value></data>
+  <data name="ToolbarExportPage.Text" xml:space="preserve"><value>匯出目前頁面</value></data>
+  <data name="ToolbarWatermark.Text" xml:space="preserve"><value>加入浮水印</value></data>
+  <data name="ToolbarPageNumbers.Text" xml:space="preserve"><value>批次加入頁碼</value></data>
+  <data name="ToolbarClearAnnotations.Text" xml:space="preserve"><value>清除目前頁面註解</value></data>
   <data name="ToolbarToggleSidebar.Label" xml:space="preserve"><value>顯示／隱藏側邊欄</value></data>
   <data name="ToolbarSettings.Label" xml:space="preserve"><value>偏好設定</value></data>
   <data name="StyleBarColorFlyoutTitle.Text" xml:space="preserve"><value>選擇顏色</value></data>
@@ -167,7 +167,6 @@
   <data name="SearchCopyPageTextButton.Content" xml:space="preserve"><value>複製本頁文字</value></data>
   <data name="SearchCloseButton.Content" xml:space="preserve"><value>✕</value></data>
   <data name="SearchCloseButton.ToolTipService.ToolTip" xml:space="preserve"><value>關閉搜尋 (Esc)</value></data>
-  <data name="SidebarHeader.Text" xml:space="preserve"><value>頁面縮圖</value></data>
   <data name="LoadingText.Text" xml:space="preserve"><value>正在處理 PDF...</value></data>
   <data name="AnnotationHintText" xml:space="preserve"><value>在頁面空白處點擊即可放置註解；點擊既有標註可選取、移動或縮放，雙擊可編輯內容，右鍵可開啟選單</value></data>
   <data name="BrowseHintText" xml:space="preserve"><value>按住滑鼠左鍵拖曳可平移畫面；點擊標註可選取並拖曳移動／縮放，雙擊可編輯內容</value></data>
@@ -248,7 +247,7 @@
 
   <!-- 最近檔案、儲存模式、搜尋、列印與縮圖操作 -->
   <data name="ErrorFileNotFound" xml:space="preserve"><value>找不到檔案：{0}（已從最近開啟清單移除）</value></data>
-  <data name="StatusSavedEditable" xml:space="preserve"><value>已儲存檔案（標註保持可編輯，旁檔：.annotations.json）</value></data>
+  <data name="StatusSavedEditable" xml:space="preserve"><value>已儲存檔案（標註可在本程式繼續編輯，其他閱讀器亦可檢視）</value></data>
   <data name="StatusSavedFlattened" xml:space="preserve"><value>已儲存檔案（標註已扁平化寫入 PDF）</value></data>
   <data name="StatusExportedFlattened" xml:space="preserve"><value>已匯出扁平化 PDF（無法再編輯標註）</value></data>
   <data name="StatusExportedImage" xml:space="preserve"><value>已匯出頁面圖片</value></data>
@@ -284,7 +283,6 @@
   <data name="DialogPasswordIncorrectPrompt" xml:space="preserve"><value>密碼不正確，請重新輸入「{0}」的開啟密碼：</value></data>
   <data name="DialogPasswordPlaceholder" xml:space="preserve"><value>請輸入 PDF 密碼</value></data>
   <data name="DialogPasswordUnlockButton" xml:space="preserve"><value>解鎖開啟</value></data>
-  <data name="StatusSavedEditableShareHint" xml:space="preserve"><value>已儲存可編輯模式（標註存於 .annotations.json）。分享給他人前請使用「檔案 → 匯出扁平化 PDF」</value></data>
   <data name="StatusAnnotationCopied" xml:space="preserve"><value>已複製選取的標註（Ctrl+V 可貼上）</value></data>
   <data name="StatusAnnotationPasted" xml:space="preserve"><value>已貼上標註</value></data>
   <data name="StatusCopiedSelectedText" xml:space="preserve"><value>已複製選取的文字</value></data>
@@ -370,4 +368,25 @@
   <data name="PageContextMenuExportPdf" xml:space="preserve"><value>匯出此頁為 PDF...</value></data>
   <data name="PageContextMenuPrint" xml:space="preserve"><value>列印此頁...</value></data>
   <data name="PageContextMenuClearAnnotations" xml:space="preserve"><value>移除頁面註解</value></data>
+  <data name="StatusSavedCoverWarning" xml:space="preserve"><value>已儲存檔案。注意：遮罩與馬賽克只是覆蓋，下方原始內容仍可取出；要隱藏機密請用「檔案 → 安全塗黑匯出」。</value></data>
+  <data name="StatusSavedFormFieldsLost" xml:space="preserve"><value>頁面經重新組合，原有表單欄位無法保留。</value></data>
+  <data name="StatusExportedRedacted" xml:space="preserve"><value>已匯出安全塗黑 PDF（頁面已轉為影像）</value></data>
+  <data name="DialogRedactedTitle" xml:space="preserve"><value>安全塗黑匯出</value></data>
+  <data name="DialogRedactedMessage" xml:space="preserve"><value>整份文件的每一頁會連同標註轉成影像，另存為新的 PDF。遮罩與馬賽克下方的內容不會保留；代價是文字無法再搜尋或複製、書籤與表單會移除，檔案也可能變大。原檔案不會被更動。</value></data>
+  <data name="MenuFileExportRedacted.Text" xml:space="preserve"><value>安全塗黑匯出（整份轉為影像）...</value></data>
+  <data name="MenuViewFitWidth.Text" xml:space="preserve"><value>符合寬度</value></data>
+  <data name="MenuViewFitPage.Text" xml:space="preserve"><value>整頁顯示</value></data>
+  <data name="MenuViewGoToPage.Text" xml:space="preserve"><value>跳到指定頁...</value></data>
+  <data name="StatusFitWidth.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>符合寬度 (Ctrl+1)</value></data>
+  <data name="StatusFitWidth.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>符合寬度</value></data>
+  <data name="PageJumpNumberBox.Header" xml:space="preserve"><value>輸入頁碼後按 Enter</value></data>
+  <data name="TextSelectionMenuHighlight" xml:space="preserve"><value>螢光標記</value></data>
+  <data name="TextSelectionMenuUnderline" xml:space="preserve"><value>加底線</value></data>
+  <data name="TextSelectionMenuStrikethrough" xml:space="preserve"><value>加刪除線</value></data>
+  <data name="SidebarThumbnailsTab.Text" xml:space="preserve"><value>縮圖</value></data>
+  <data name="SidebarOutlineTab.Text" xml:space="preserve"><value>書籤</value></data>
+  <data name="SidebarOutlineEmpty.Text" xml:space="preserve"><value>此文件沒有書籤</value></data>
+  <data name="EmptyRecentHeader.Text" xml:space="preserve"><value>最近開啟</value></data>
+  <data name="ToolbarPageMenu.Content" xml:space="preserve"><value>頁面</value></data>
+  <data name="ToolbarDocumentMenu.Content" xml:space="preserve"><value>文件</value></data>
 </root>

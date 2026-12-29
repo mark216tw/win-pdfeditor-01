@@ -83,12 +83,14 @@ public sealed partial class MainWindow : Window
     private readonly IPdfTextService _pdfTextService;
     private readonly IResourceService _resourceService;
     private readonly IDialogService _dialogService;
+    private readonly IPdfPasswordStore _passwordStore;
     private readonly ILogger<MainWindow> _logger;
     private readonly InteractionStateMachine _interactionState = new();
     private readonly AppWindow _appWindow;
     private readonly List<string> _queuedStartupFiles = [];
     private readonly List<PageViewHost> _pageHosts = [];
     private List<string> _pageJumpItems = [];
+    private bool _isPreparingPageJump;
 
     private CancellationTokenSource? _pageRenderCts;
     private CancellationTokenSource? _thumbnailRenderCts;
@@ -188,6 +190,7 @@ public sealed partial class MainWindow : Window
         IPdfTextService pdfTextService,
         IResourceService resourceService,
         IDialogService dialogService,
+        IPdfPasswordStore passwordStore,
         ILogger<MainWindow> logger)
     {
         InitializeComponent();
@@ -199,6 +202,7 @@ public sealed partial class MainWindow : Window
         _pdfTextService = pdfTextService;
         _resourceService = resourceService;
         _dialogService = dialogService;
+        _passwordStore = passwordStore;
         _logger = logger;
 
         Title = _resourceService.GetString("AppTitle");
@@ -287,6 +291,8 @@ public sealed partial class MainWindow : Window
             or AnnotationKind.Mosaic
             or AnnotationKind.Image
             or AnnotationKind.Highlight
+            or AnnotationKind.Underline
+            or AnnotationKind.Strikethrough
             or AnnotationKind.Watermark;
 
     private void InitializeAnnotationStyleBar()
@@ -405,6 +411,7 @@ public sealed partial class MainWindow : Window
                 await _viewModel.RestoreBrowsingSessionAsync();
             }
 
+            _viewModel.CleanupHistoryBackups();
             RefreshRecentFilesUi();
             UpdateUiState();
 
@@ -453,6 +460,7 @@ public sealed partial class MainWindow : Window
         }
 
         await _viewModel.SaveSettingsAsync();
+        _viewModel.CleanupHistoryBackups();
         _infoBarAutoHideTimer?.Stop();
         _printHelper?.Dispose();
         _printHelper = null;
@@ -601,6 +609,9 @@ public sealed partial class MainWindow : Window
         }
 
         _annotationImageCache.Clear();
+        _outlineSourcePath = null;
+        OutlineTreeView.RootNodes.Clear();
+        _ = RefreshOutlineAsync();
     }
 
     private void ActiveDocument_PropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -747,6 +758,12 @@ public sealed partial class MainWindow : Window
         MenuPrintCurrentItem.IsEnabled = hasDoc;
         MenuPrintAllItem.IsEnabled = hasDoc;
         MenuFindItem.IsEnabled = hasDoc;
+        MenuExportRedactedItem.IsEnabled = hasDoc;
+        MenuFitWidthItem.IsEnabled = hasDoc;
+        MenuFitPageItem.IsEnabled = hasDoc;
+        MenuGoToPageItem.IsEnabled = hasDoc;
+        FitWidthButton.IsEnabled = hasDoc;
+        PageJumpButton.IsEnabled = hasDoc;
         MenuCopyPageTextItem.IsEnabled = hasDoc;
         UpdateTextSelectionMenuState();
         CopyPageTextButton.IsEnabled = hasDoc;

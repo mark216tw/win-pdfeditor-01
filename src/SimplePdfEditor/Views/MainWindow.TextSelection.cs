@@ -13,6 +13,8 @@ namespace Com.Mark.SimplePdfEditor.Views;
 
 public sealed partial class MainWindow : Window
 {
+    private const string HighlightMarkupColor = "#FFFFEB3B";
+    private const string LineMarkupColor = "#FFD32F2F";
     private const long DoubleClickThresholdMs = 420;
     private const double DoubleClickMaxDistance = 6.0;
 
@@ -365,6 +367,36 @@ public sealed partial class MainWindow : Window
             _viewModel.ShowError(_resourceService.GetString("ErrorCopyTextFailed"));
             return false;
         }
+    }
+
+    private async Task ApplyTextMarkupAsync(AnnotationKind kind)
+    {
+        var doc = _viewModel.ActiveDocument;
+        var pageIndex = _directTextSelectionPageIndex;
+        if (doc is null || !HasDirectTextSelection || pageIndex >= _pageHosts.Count || pageIndex >= doc.PageCount)
+        {
+            return;
+        }
+
+        var host = _pageHosts[pageIndex];
+        var color = kind == AnnotationKind.Highlight ? HighlightMarkupColor : LineMarkupColor;
+        var annotations = _directTextSelectionRects
+            .Where(r => r.Width > 0 && r.Height > 0)
+            .Select(r => new PageAnnotation
+            {
+                Kind = kind,
+                NormalizedX = r.X,
+                NormalizedY = r.Y,
+                NormalizedWidth = r.Width,
+                NormalizedHeight = r.Height,
+                ColorHex = color,
+                ContentRotation = host.Model.RotationDegrees
+            })
+            .ToList();
+
+        ClearDirectTextSelection();
+        doc.AddAnnotationsToPage(pageIndex, annotations);
+        await RenderAnnotationOverlayAsync(host);
     }
 
     private void ClearDirectTextSelection()

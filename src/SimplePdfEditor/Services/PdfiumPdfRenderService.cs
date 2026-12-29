@@ -185,6 +185,7 @@ public sealed class PdfiumPdfRenderService : IPdfRenderService, IDisposable
 
             try
             {
+                RemoveAppAnnotations(pageHandle);
                 var pageWidth = PdfiumNative.FPDF_GetPageWidthF(pageHandle);
                 var pageHeight = PdfiumNative.FPDF_GetPageHeightF(pageHandle);
                 var aspectRatio = pageWidth > 0 ? pageHeight / pageWidth : 1.414f;
@@ -238,6 +239,28 @@ public sealed class PdfiumPdfRenderService : IPdfRenderService, IDisposable
             finally
             {
                 PdfiumNative.FPDF_ClosePage(pageHandle);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 本程式寫入的標準註解由畫面上的標註層顯示，渲染前自記憶體中的頁面移除以免重複（不會寫回檔案）。
+    /// </summary>
+    private static void RemoveAppAnnotations(nint page)
+    {
+        for (var i = PdfiumNative.FPDFPage_GetAnnotCount(page) - 1; i >= 0; i--)
+        {
+            var annot = PdfiumNative.FPDFPage_GetAnnot(page, i);
+            if (annot == 0)
+            {
+                continue;
+            }
+
+            var isAppAnnotation = PdfiumNative.FPDFAnnot_HasKey(annot, AppAnnotationMarker.KeyName);
+            PdfiumNative.FPDFPage_CloseAnnot(annot);
+            if (isAppAnnotation)
+            {
+                PdfiumNative.FPDFPage_RemoveAnnot(page, i);
             }
         }
     }

@@ -206,6 +206,11 @@ public sealed class PageBrowserZoomTests
 
     private sealed class StubPageExportService : IPageExportService
     {
+        public Task ExportRedactedPdfAsync(
+            IReadOnlyList<PdfPageModel> pages,
+            string outputPath,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
         public Task ExportPageImageAsync(
             PdfPageModel page,
             string outputPath,
@@ -235,6 +240,11 @@ public sealed class PageBrowserZoomTests
 
     private sealed class RecordingPageExportService : IPageExportService
     {
+        public Task ExportRedactedPdfAsync(
+            IReadOnlyList<PdfPageModel> pages,
+            string outputPath,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
         public PdfPageModel? LastPage { get; private set; }
 
         public string? LastOutputPath { get; private set; }

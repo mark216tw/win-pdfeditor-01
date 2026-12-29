@@ -257,6 +257,11 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         var session = await _browsingSessionService.LoadAsync(cancellationToken);
+        HistoryBackupStore.DeleteUnreferenced(session?.Tabs
+            .SelectMany(t => t.Pages ?? [])
+            .Select(p => p.SourceFilePath)
+            .OfType<string>()
+            .Where(HistoryBackupStore.IsBackup) ?? []);
         if (session is null || session.Tabs.Count == 0)
         {
             return;
@@ -439,10 +444,21 @@ public sealed partial class MainViewModel : ObservableObject
 
         var flatten = flattenAnnotations ?? !Settings.PreserveEditableAnnotations;
         IsBusy = true;
+        string? backupPath = null;
+        var saved = false;
         try
         {
             var pagesToSave = document.GetPageModels();
-            await _pdfEditService.SaveDocumentAsync(pagesToSave, outputPath, cancellationToken, flatten);
+
+            // 即將覆寫復原紀錄仍在使用的檔案時，先備份
+            if (updateDocument && File.Exists(outputPath) && document.HistoryReferences(outputPath))
+            {
+                backupPath = HistoryBackupStore.Create(outputPath);
+                _passwordStore?.SetPassword(backupPath, _passwordStore.GetPassword(outputPath));
+            }
+
+            var result = await _pdfEditService.SaveDocumentAsync(pagesToSave, outputPath, cancellationToken, flatten);
+            saved = true;
             _pdfRenderService.InvalidateFile(outputPath);
             _pdfTextService.InvalidateFile(outputPath);
 
@@ -465,19 +481,62 @@ public sealed partial class MainViewModel : ObservableObject
                 }
             }
 
-            document.MarkSaved(outputPath, reloadedPages);
+            document.MarkSaved(outputPath, reloadedPages, outputPath, backupPath);
+            backupPath = null;
             AddRecentFile(outputPath);
-            var hasAnnotations = pagesToSave.Any(p => p.Annotations.Count > 0);
-            var savedMessageKey = flatten
-                ? "StatusSavedFlattened"
-                : hasAnnotations ? "StatusSavedEditableShareHint" : "StatusSavedEditable";
-            ShowInfo(_resourceService.GetString(savedMessageKey));
+            var hasCover = pagesToSave.Any(p => p.Annotations.Any(
+                a => a.Kind is AnnotationKind.Whiteout or AnnotationKind.Mosaic));
+            var message = _resourceService.GetString(
+                hasCover ? "StatusSavedCoverWarning" : flatten ? "StatusSavedFlattened" : "StatusSavedEditable");
+            if (result.FormFieldsLost)
+            {
+                message = $"{message} {_resourceService.GetString("StatusSavedFormFieldsLost")}";
+            }
+
+            ShowInfo(message);
             StatusMessage = $"{document.FileName}（{_resourceService.GetString("StatusSaved")}）";
             return true;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "儲存 PDF 失敗：{OutputPath}", outputPath);
+            ShowError(_resourceService.Format("ErrorSaveFailed", ex.Message));
+            return false;
+        }
+        finally
+        {
+            if (backupPath is not null && !saved)
+            {
+                HistoryBackupStore.Delete(backupPath);
+            }
+
+            IsBusy = false;
+        }
+    }
+
+    public async Task<bool> ExportRedactedPdfAsync(
+        string outputPath,
+        CancellationToken cancellationToken = default)
+    {
+        var document = ActiveDocument;
+        if (document is null || string.IsNullOrWhiteSpace(outputPath))
+        {
+            return false;
+        }
+
+        IsBusy = true;
+        try
+        {
+            await _pageExportService.ExportRedactedPdfAsync(document.GetPageModels(), outputPath, cancellationToken);
+            _pdfRenderService.InvalidateFile(outputPath);
+            _pdfTextService.InvalidateFile(outputPath);
+            _annotationStore.DeleteSidecar(outputPath);
+            ShowInfo(_resourceService.GetString("StatusExportedRedacted"));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "安全塗黑匯出失敗：{OutputPath}", outputPath);
             ShowError(_resourceService.Format("ErrorSaveFailed", ex.Message));
             return false;
         }
@@ -817,6 +876,14 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         Documents.RemoveAt(index);
+        foreach (var backup in document.GetBackupPaths())
+        {
+            _passwordStore?.RemovePassword(backup);
+            _pdfRenderService.InvalidateFile(backup);
+            _pdfTextService.InvalidateFile(backup);
+            HistoryBackupStore.Delete(backup);
+        }
+
         if (!string.IsNullOrWhiteSpace(document.FilePath)
             && !Documents.Any(d => string.Equals(d.FilePath, document.FilePath, StringComparison.OrdinalIgnoreCase)))
         {
@@ -868,6 +935,29 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         ActiveDocument.ZoomFactor = Math.Max(_options.MinZoom, Math.Round(ActiveDocument.ZoomFactor - _options.ZoomStep, 2));
+    }
+
+    public void SetZoom(double zoomFactor)
+    {
+        if (ActiveDocument is not null && double.IsFinite(zoomFactor))
+        {
+            ActiveDocument.ZoomFactor = Math.Clamp(zoomFactor, _options.MinZoom, _options.MaxZoom);
+        }
+    }
+
+    public void CleanupHistoryBackups()
+    {
+        if (Settings.RememberBrowsingState)
+        {
+            return;
+        }
+
+        foreach (var backup in Documents.SelectMany(d => d.GetBackupPaths()).ToList())
+        {
+            HistoryBackupStore.Delete(backup);
+        }
+
+        HistoryBackupStore.DeleteUnreferenced([]);
     }
 
     public void ResetZoom()

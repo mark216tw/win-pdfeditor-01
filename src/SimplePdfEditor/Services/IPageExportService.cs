@@ -1,3 +1,5 @@
+using Com.Mark.SimplePdfEditor.Models;
+
 namespace Com.Mark.SimplePdfEditor.Services;
 
 public interface IPageExportService
@@ -23,4 +25,12 @@ public interface IPageExportService
         CancellationToken cancellationToken = default);
 
     void CleanupStaleTempDirectories();
+
+    /// <summary>
+    /// 安全塗黑匯出：每一頁連同標註轉成影像後組成新 PDF，遮罩與馬賽克下方的原始內容不會保留。
+    /// </summary>
+    Task ExportRedactedPdfAsync(
+        IReadOnlyList<PdfPageModel> pages,
+        string outputPath,
+        CancellationToken cancellationToken = default);
 }

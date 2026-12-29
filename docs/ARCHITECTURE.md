@@ -340,6 +340,8 @@ public interface IPdfEditService
   - 旋轉：`targetPage.Rotate = (targetPage.Rotate + pageModel.RotationDegrees) % 360`。
   - 標註：`DrawAnnotations` 以 `XGraphics.FromPdfPage(..., XGraphicsPdfPageOptions.Append)` 繪製。
 - **原子存檔**：先輸出至同資料夾的 `.<檔名>.<GUID>.tmp`，成功後 `File.Move(tempPath, outputPath, overwrite: true)`；失敗會刪除暫存檔並重新拋出。
+- **標準註解**：`AppAnnotationMarker` 負責移除／取消本程式註解標記；`PdfiumPdfRenderService` 渲染前自記憶體頁面移除，WinRT 降級路徑改載入移除後的記憶體副本。
+- **影像 PDF**：`SaveImagePagesAsync` 供安全塗黑匯出使用；書籤由 `PdfOutlineReader`（PdfPig）讀取。
 - **合併**：依序匯入多個輸入 PDF 的所有頁面，同樣使用暫存檔原子替換（`.merge.<GUID>.tmp`）。
 - **匯出單頁**：直接呼叫 `SaveDocumentAsync([pageModel], outputPath)`，保留該頁旋轉與標註。
 - **字型解析**：`WindowsFontResolver`（實作 PDFsharp `IFontResolver`）依序尋找系統字型目錄的 `kaiu.ttf`、`msjh.ttf`、`NotoSansTC-VF.ttf`、`segoeui.ttf`、`arial.ttf`；粗體使用 `XStyleSimulations.BoldSimulation`。初始化以鎖保護並設定 `GlobalFontSettings.FontResolver`。

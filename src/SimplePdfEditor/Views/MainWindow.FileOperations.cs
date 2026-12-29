@@ -163,6 +163,7 @@ public sealed partial class MainWindow : Window
                     a.NormalizedX = nextX;
                     a.NormalizedY = nextY;
                     a.ImageBytes = patch;
+                    a.ContentRotation = 0;
                 }))
                 {
                     await RenderAnnotationOverlayAsync(host);
@@ -339,6 +340,40 @@ public sealed partial class MainWindow : Window
         if (!string.IsNullOrEmpty(outputPath))
         {
             await _viewModel.ExportFlattenedPdfAsync(outputPath);
+        }
+    }
+
+    private async void ExportRedactedPdf_Click(object sender, RoutedEventArgs e)
+    {
+        var doc = _viewModel.ActiveDocument;
+        if (doc is null)
+        {
+            return;
+        }
+
+        var dialog = new ContentDialog
+        {
+            Title = _resourceService.GetString("DialogRedactedTitle"),
+            Content = new TextBlock
+            {
+                Text = _resourceService.GetString("DialogRedactedMessage"),
+                TextWrapping = TextWrapping.Wrap
+            },
+            PrimaryButtonText = _resourceService.GetString("DialogOk"),
+            CloseButtonText = _resourceService.GetString("DialogCancel"),
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = RootGrid.XamlRoot
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        var baseName = System.IO.Path.GetFileNameWithoutExtension(doc.FileName);
+        var outputPath = await _dialogService.PickSavePdfFileAsync($"{baseName}_redacted.pdf");
+        if (!string.IsNullOrEmpty(outputPath))
+        {
+            await _viewModel.ExportRedactedPdfAsync(outputPath);
         }
     }
 

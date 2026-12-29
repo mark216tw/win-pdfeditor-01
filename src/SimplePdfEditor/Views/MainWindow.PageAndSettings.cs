@@ -876,6 +876,10 @@ public sealed partial class MainWindow : Window
     private void PageJumpFlyout_Opening(object sender, object e)
     {
         var doc = _viewModel.ActiveDocument;
+        _isPreparingPageJump = true;
+        PageJumpNumberBox.Maximum = Math.Max(1, doc?.PageCount ?? 1);
+        PageJumpNumberBox.Value = doc?.CurrentPageNumber ?? 1;
+        _isPreparingPageJump = false;
         if (doc is null || doc.PageCount == 0)
         {
             _pageJumpItems = [];
@@ -908,6 +912,60 @@ public sealed partial class MainWindow : Window
 
         PageJumpFlyout.Hide();
         NavigateToPage(targetIndex);
+    }
+
+    private void PageJumpNumberBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_isPreparingPageJump || double.IsNaN(args.NewValue) || _viewModel.ActiveDocument is not { } doc)
+        {
+            return;
+        }
+
+        var pageIndex = Math.Clamp((int)Math.Round(args.NewValue), 1, doc.PageCount) - 1;
+        PageJumpFlyout.Hide();
+        NavigateToPage(pageIndex);
+    }
+
+    private void GoToPage_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.ActiveDocument is null)
+        {
+            return;
+        }
+
+        PageJumpFlyout.ShowAt(PageJumpButton);
+        PageJumpNumberBox.Focus(FocusState.Programmatic);
+    }
+
+    private void FitWidth_Click(object sender, RoutedEventArgs e) => FitPageToViewport(wholePage: false);
+
+    private void FitPage_Click(object sender, RoutedEventArgs e) => FitPageToViewport(wholePage: true);
+
+    private void FitPageToViewport(bool wholePage)
+    {
+        var doc = _viewModel.ActiveDocument;
+        if (doc?.SelectedPage is null)
+        {
+            return;
+        }
+
+        if (_viewModel.IsPageBrowserMode)
+        {
+            _viewModel.ViewMode = DocumentViewMode.Standard;
+        }
+
+        // 保留垂直捲軸寬度，避免出現水平捲動
+        const double margin = 20.0;
+        var model = doc.SelectedPage.Model;
+        var zoom = (PageScrollViewer.ActualWidth - margin) / (model.EffectiveWidthPoints * PageDisplayScale);
+        if (wholePage)
+        {
+            zoom = Math.Min(zoom, (PageScrollViewer.ActualHeight - margin) / (model.EffectiveHeightPoints * PageDisplayScale));
+        }
+
+        var pageIndex = doc.SelectedPageIndex;
+        _viewModel.SetZoom(Math.Floor(zoom * 100.0) / 100.0);
+        DispatcherQueue.TryEnqueue(() => ScrollToPage(pageIndex, disableAnimation: true));
     }
 
     private void NavigateToPage(int pageIndex)
@@ -1020,8 +1078,18 @@ public sealed partial class MainWindow : Window
     private void SelectTextTool_Click(object sender, RoutedEventArgs e) =>
         SelectToolFromToolbar(EditorToolMode.Text);
 
-    private void SelectHighlightTool_Click(object sender, RoutedEventArgs e) =>
+    private async void SelectHighlightTool_Click(object sender, RoutedEventArgs e)
+    {
+        // 已有文字選取時直接套用螢光筆
+        if (HasDirectTextSelection)
+        {
+            await ApplyTextMarkupAsync(AnnotationKind.Highlight);
+            UpdateToolToggleState();
+            return;
+        }
+
         SelectToolFromToolbar(EditorToolMode.Highlight);
+    }
 
     private void SelectWhiteoutTool_Click(object sender, RoutedEventArgs e) =>
         SelectToolFromToolbar(EditorToolMode.Whiteout);

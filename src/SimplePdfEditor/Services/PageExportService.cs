@@ -12,12 +12,15 @@ public sealed class PageExportService : IPageExportService
     private readonly IPdfEditService _pdfEditService;
     private readonly IPdfRenderService _pdfRenderService;
     private readonly ILogger<PageExportService> _logger;
+    private readonly IPdfPasswordStore? _passwordStore;
 
     public PageExportService(
         IPdfEditService pdfEditService,
         IPdfRenderService pdfRenderService,
-        ILogger<PageExportService> logger)
+        ILogger<PageExportService> logger,
+        IPdfPasswordStore? passwordStore = null)
     {
+        _passwordStore = passwordStore;
         _pdfEditService = pdfEditService;
         _pdfRenderService = pdfRenderService;
         _logger = logger;
@@ -71,6 +74,61 @@ public sealed class PageExportService : IPageExportService
         finally
         {
             _pdfRenderService.InvalidateFile(tempPdf);
+            TryDeleteDirectory(tempDir);
+        }
+    }
+
+    public async Task ExportRedactedPdfAsync(
+        IReadOnlyList<PdfPageModel> pages,
+        string outputPath,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(pages);
+        if (pages.Count == 0 || string.IsNullOrWhiteSpace(outputPath))
+        {
+            throw new InvalidOperationException("沒有可匯出的頁面。");
+        }
+
+        const double dotsPerInch = 200.0;
+        var tempDir = CreateTempDirectory();
+        var tempPdf = Path.Combine(tempDir, "redact.pdf");
+        try
+        {
+            await _pdfEditService.SaveDocumentAsync(
+                pages,
+                tempPdf,
+                cancellationToken,
+                flattenAnnotations: true).ConfigureAwait(false);
+            var sizes = await _pdfEditService.LoadPagesAsync(tempPdf, cancellationToken).ConfigureAwait(false);
+
+            var images = new List<ImagePdfPage>(sizes.Count);
+            for (var i = 0; i < sizes.Count; i++)
+            {
+                var width = sizes[i].BaseWidthPoints;
+                var pixels = (uint)Math.Clamp(Math.Round(width * dotsPerInch / 72.0), 800.0, 3600.0);
+                var png = await _pdfRenderService.RenderPageAsync(tempPdf, i, pixels, cancellationToken)
+                    .ConfigureAwait(false);
+                if (png is null || png.Length == 0)
+                {
+                    // 缺任何一頁都不可輸出
+                    throw new InvalidOperationException($"無法渲染第 {i + 1} 頁。");
+                }
+
+                var jpeg = await ConvertPngToJpegAsync(png, cancellationToken).ConfigureAwait(false);
+                images.Add(new ImagePdfPage(jpeg, width, sizes[i].BaseHeightPoints));
+            }
+
+            var password = pages
+                .Where(p => !p.IsBlankPage)
+                .Select(p => _passwordStore?.GetPassword(p.SourceFilePath!))
+                .FirstOrDefault(p => !string.IsNullOrEmpty(p));
+            await _pdfEditService.SaveImagePagesAsync(images, outputPath, password, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            _pdfRenderService.InvalidateFile(tempPdf);
+            _passwordStore?.RemovePassword(tempPdf);
             TryDeleteDirectory(tempDir);
         }
     }

@@ -96,6 +96,23 @@ internal static class PdfiumNative
         out int deviceX,
         out int deviceY);
 
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int FPDFPage_GetAnnotCount(nint page);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern nint FPDFPage_GetAnnot(nint page, int index);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void FPDFPage_CloseAnnot(nint annot);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool FPDFPage_RemoveAnnot(nint page, int index);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool FPDFAnnot_HasKey(nint annot, [MarshalAs(UnmanagedType.LPStr)] string key);
+
     [StructLayout(LayoutKind.Sequential)]
     internal struct FS_MATRIX
     {

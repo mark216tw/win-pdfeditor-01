@@ -50,6 +50,30 @@ public sealed class UndoRedoManager
         return _redoStack.Pop();
     }
 
+    /// <summary>目前所有復原與重做紀錄中的頁面。</summary>
+    public IEnumerable<PdfPageModel> Pages => _undoStack.Concat(_redoStack).SelectMany(s => s.Pages);
+
+    /// <summary>以指定函式改寫所有紀錄中的頁面（例如來源檔案改指向備份）。</summary>
+    public void Transform(Func<PdfPageModel, PdfPageModel> transform)
+    {
+        ArgumentNullException.ThrowIfNull(transform);
+        TransformStack(_undoStack, transform);
+        TransformStack(_redoStack, transform);
+    }
+
+    private static void TransformStack(Stack<DocumentSnapshot> stack, Func<PdfPageModel, PdfPageModel> transform)
+    {
+        // ToArray 由頂端開始排列，反向推回即可維持原順序
+        var items = stack.ToArray();
+        stack.Clear();
+        for (var i = items.Length - 1; i >= 0; i--)
+        {
+            stack.Push(DocumentSnapshot.FromImmutablePages(
+                items[i].Pages.Select(transform).ToArray(),
+                items[i].SelectedPageIndex));
+        }
+    }
+
     public void Clear()
     {
         _undoStack.Clear();

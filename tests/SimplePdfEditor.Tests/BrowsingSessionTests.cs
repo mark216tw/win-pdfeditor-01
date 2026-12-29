@@ -294,6 +294,11 @@ public sealed class BrowsingSessionTests : IDisposable
 
     private sealed class StubPageExportService : IPageExportService
     {
+        public Task ExportRedactedPdfAsync(
+            IReadOnlyList<PdfPageModel> pages,
+            string outputPath,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
         public Task ExportPageImageAsync(
             PdfPageModel page,
             string outputPath,

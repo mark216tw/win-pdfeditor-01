@@ -87,10 +87,19 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         }
 
         RecordHistory();
-        SelectedPage.Model.RotationDegrees = ((SelectedPage.Model.RotationDegrees + deltaDegrees) % 360 + 360) % 360;
+        RotatePageModel(SelectedPage.Model, deltaDegrees);
         SelectedPage.NotifyRotationChanged();
         RefreshPageSnapshot(SelectedPageIndex);
         MarkDirty();
+    }
+
+    private static void RotatePageModel(PdfPageModel model, int deltaDegrees)
+    {
+        model.RotationDegrees = AnnotationRotationHelper.Normalize(model.RotationDegrees + deltaDegrees);
+        foreach (var annotation in model.Annotations)
+        {
+            AnnotationRotationHelper.Rotate(annotation, deltaDegrees);
+        }
     }
 
     public void InsertBlankPageAfterCurrent()
@@ -157,7 +166,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         foreach (var index in indices)
         {
             var page = Pages[index];
-            page.Model.RotationDegrees = ((page.Model.RotationDegrees + deltaDegrees) % 360 + 360) % 360;
+            RotatePageModel(page.Model, deltaDegrees);
             page.NotifyRotationChanged();
             RefreshPageSnapshot(index);
         }
@@ -289,6 +298,21 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
         RecordHistory();
         Pages[pageIndex].Model.Annotations.Add(annotation);
+        RefreshPageSnapshot(pageIndex);
+        MarkDirty();
+    }
+
+    /// <summary>一次加入多個標註（例如跨行文字的螢光筆），只記錄一次復原步驟。</summary>
+    public void AddAnnotationsToPage(int pageIndex, IReadOnlyList<PageAnnotation> annotations)
+    {
+        ArgumentNullException.ThrowIfNull(annotations);
+        if (pageIndex < 0 || pageIndex >= Pages.Count || annotations.Count == 0)
+        {
+            return;
+        }
+
+        RecordHistory();
+        Pages[pageIndex].Model.Annotations.AddRange(annotations);
         RefreshPageSnapshot(pageIndex);
         MarkDirty();
     }
@@ -721,6 +745,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
                 || a.ColorHex != b.ColorHex
                 || a.StrokeThickness != b.StrokeThickness
                 || a.Opacity != b.Opacity
+                || a.ContentRotation != b.ContentRotation
                 || !a.StrokePoints.SequenceEqual(b.StrokePoints)
                 || !(a.ImageBytes ?? []).SequenceEqual(b.ImageBytes ?? []))
             {
@@ -731,12 +756,53 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         return true;
     }
 
+    /// <summary>復原／重做紀錄中是否還引用指定的來源檔案。</summary>
+    public bool HistoryReferences(string filePath) =>
+        _undoRedo.Pages.Any(p => string.Equals(p.SourceFilePath, filePath, StringComparison.OrdinalIgnoreCase))
+        || Pages.Any(p => string.Equals(p.Model.SourceFilePath, filePath, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>目前頁面與復原紀錄引用的備份檔。</summary>
+    public IReadOnlyList<string> GetBackupPaths() =>
+        _undoRedo.Pages
+            .Concat(GetPageModels())
+            .Select(p => p.SourceFilePath)
+            .OfType<string>()
+            .Where(HistoryBackupStore.IsBackup)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    /// <summary>覆寫來源檔案前建立的備份；復原紀錄改指向備份後即可在儲存後繼續復原。</summary>
+    public void MarkSaved(
+        string savedFilePath,
+        IReadOnlyList<PdfPageModel> reloadedPages,
+        string? overwrittenPath,
+        string? backupPath)
+    {
+        if (overwrittenPath is not null && backupPath is not null)
+        {
+            _undoRedo.Transform(page => Repoint(page, overwrittenPath, backupPath));
+        }
+
+        ApplySaved(savedFilePath, reloadedPages);
+    }
+
+    /// <summary>儲存後清除復原紀錄。</summary>
     public void MarkSaved(string savedFilePath, IReadOnlyList<PdfPageModel> reloadedPages)
+    {
+        _undoRedo.Clear();
+        ApplySaved(savedFilePath, reloadedPages);
+    }
+
+    private static PdfPageModel Repoint(PdfPageModel page, string fromPath, string toPath) =>
+        string.Equals(page.SourceFilePath, fromPath, StringComparison.OrdinalIgnoreCase)
+            ? page.WithSource(toPath)
+            : page;
+
+    private void ApplySaved(string savedFilePath, IReadOnlyList<PdfPageModel> reloadedPages)
     {
         FilePath = savedFilePath;
         var keepIndex = Math.Clamp(SelectedPageIndex, 0, Math.Max(0, reloadedPages.Count - 1));
         RebuildPages(reloadedPages, reloadedPages.Count > 0 ? keepIndex : -1);
-        _undoRedo.Clear();
         IsDirty = false;
         NotifyHistoryState();
     }
