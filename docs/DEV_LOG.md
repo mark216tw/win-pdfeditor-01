@@ -16,6 +16,7 @@
 - `ByteBudgetLruCache`；縮圖清單以 `ContainerContentChanging` 依具現化項目渲染與釋放。
 - `MainViewModel.Operations.cs`、忙碌遮罩進度列與取消；儲存／匯出／合併服務加入 `IProgress`。
 - 版本 `1.23.0`。
+- 以非自包含（framework-dependent）發佈 x64 與 ARM64 版本，產出 `SimplePdfEditor-v1.23.0-win-x64.zip`、`SimplePdfEditor-v1.23.0-win-arm64.zip` 並上傳 GitHub Release。
 
 ### 問題與解法
 - 實機重複啟動發現啟動檔案偶爾未開啟：`InitializeWindowAsync` 同步完成時早於 `QueueStartupFiles` → 讀取佇列前先等 `RootGrid.Loaded`。
@@ -24,6 +25,7 @@
 - Debug x64 建置 0 警告 0 錯誤；`dotnet test` 179 項通過；`dotnet format --verify-no-changes` 通過。
 - 實機（12 頁測試 PDF，UI Automation）：旋轉後寫出復原檔、強制結束、重啟詢問並復原、連按關閉不閃退、不儲存後復原檔移除；連續啟動 8 次皆開啟檔案；側欄捲到末頁與頁面瀏覽模式縮圖正常。
 - 未實機操作：進度列與取消按鈕、有密碼檔案的復原、記憶體用量量測。
+- 發佈產物檢查：x64／ARM64 皆無 `coreclr.dll`、`hostfxr.dll`（非自包含），含 `SimplePdfEditor.pri` 與 4 個 `.xbf`。
 
 ### 待辦／已知限制
 - 列印仍先把所有頁面轉成影像放在記憶體。
