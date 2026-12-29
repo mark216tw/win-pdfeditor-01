@@ -167,7 +167,6 @@
   <data name="SearchCopyPageTextButton.Content" xml:space="preserve"><value>複製本頁文字</value></data>
   <data name="SearchCloseButton.Content" xml:space="preserve"><value>✕</value></data>
   <data name="SearchCloseButton.ToolTipService.ToolTip" xml:space="preserve"><value>關閉搜尋 (Esc)</value></data>
-  <data name="LoadingText.Text" xml:space="preserve"><value>正在處理 PDF...</value></data>
   <data name="AnnotationHintText" xml:space="preserve"><value>在頁面空白處點擊即可放置註解；點擊既有標註可選取、移動或縮放，雙擊可編輯內容，右鍵可開啟選單</value></data>
   <data name="BrowseHintText" xml:space="preserve"><value>按住滑鼠左鍵拖曳可平移畫面；點擊標註可選取並拖曳移動／縮放，雙擊可編輯內容</value></data>
   <data name="StatusReady" xml:space="preserve"><value>就緒</value></data>
@@ -389,4 +388,19 @@
   <data name="EmptyRecentHeader.Text" xml:space="preserve"><value>最近開啟</value></data>
   <data name="ToolbarPageMenu.Content" xml:space="preserve"><value>頁面</value></data>
   <data name="ToolbarDocumentMenu.Content" xml:space="preserve"><value>文件</value></data>
+  <data name="InfoBusyCannotClose" xml:space="preserve"><value>正在處理中，請等作業完成或按取消後再關閉。</value></data>
+  <data name="ErrorSessionSaveFailed" xml:space="preserve"><value>無法寫入瀏覽狀態，請逐一儲存尚未儲存的文件。</value></data>
+  <data name="DialogRecoveryTitle" xml:space="preserve"><value>復原未儲存的變更</value></data>
+  <data name="DialogRecoveryMessage" xml:space="preserve"><value>程式上次未正常結束，下列文件有尚未儲存的變更：&#10;{0}&#10;要復原嗎？選擇「不儲存」會捨棄這些變更。</value></data>
+  <data name="DialogRecoveryRestore" xml:space="preserve"><value>復原</value></data>
+  <data name="ErrorRecoverySkipped" xml:space="preserve"><value>無法復原：{0}（來源檔案已變動、遺失或未解鎖）。復原資料另存於 {1}</value></data>
+  <data name="BusyDefault" xml:space="preserve"><value>處理中…</value></data>
+  <data name="BusySaving" xml:space="preserve"><value>正在儲存</value></data>
+  <data name="BusyExporting" xml:space="preserve"><value>正在匯出</value></data>
+  <data name="BusyPrinting" xml:space="preserve"><value>正在準備列印</value></data>
+  <data name="BusyMerging" xml:space="preserve"><value>正在合併</value></data>
+  <data name="BusyFinishing" xml:space="preserve"><value>正在寫入檔案…</value></data>
+  <data name="BusyCancelling" xml:space="preserve"><value>正在取消…</value></data>
+  <data name="StatusCancelled" xml:space="preserve"><value>已取消作業。</value></data>
+  <data name="BusyCancelButton.Content" xml:space="preserve"><value>取消</value></data>
 </root>

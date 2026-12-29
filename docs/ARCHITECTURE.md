@@ -466,6 +466,13 @@ public interface IPageMosaicService
 - `PageRangeParser`：解析自訂頁碼（支援半形／全形逗號、頓號、分號與連字號區間），驗證頁碼介於 `1..pageCount`、區間不可顛倒，回傳排序且去重的頁碼清單。
 - UI 流程：`MainWindow.TextExport.cs` 顯示格式／範圍對話框並驗證；由頁面右鍵選單開啟時以右鍵頁面作為預設「目前頁面」，仍可改選全部或自訂頁碼。`MainViewModel.ExportDocumentTextAsync` 先準備內容，確認有文字後才呼叫儲存對話框與寫入，避免沒有文字時建立空檔。
 
+### 6.15 可靠性元件
+
+- `FileLoggerProvider`：正式版的檔案紀錄（每日一檔、保留 7 天）。
+- `IRecoveryStore` / `RecoveryStore` 與 `MainViewModel.Recovery.cs`：有未儲存文件時寫入 `recovery.json`；以 `SourceFileStamp` 確認來源未變動才套用。
+- `MainViewModel.Operations.cs`：可取消作業的忙碌狀態與 `IProgress<OperationProgress>` 回報。
+- `ByteBudgetLruCache<T>`：PDFium 點陣快取，同時限制張數與總位元組（`RenderCacheMaxMegabytes`）。
+
 ### 6.9 輔助元件（`Helpers/`）
 
 | 類別 | 職責 |

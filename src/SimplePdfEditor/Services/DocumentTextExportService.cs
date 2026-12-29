@@ -29,7 +29,8 @@ public sealed class DocumentTextExportService : IDocumentTextExportService
         IReadOnlyList<int> pageIndices,
         string? documentTitle,
         TextExportFormat format,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<OperationProgress>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(pages);
         ArgumentNullException.ThrowIfNull(pageIndices);
@@ -45,9 +46,11 @@ public sealed class DocumentTextExportService : IDocumentTextExportService
             .ToArray();
 
         var textPages = new List<TextExportPage>(selectedIndices.Length);
+        var completed = 0;
         foreach (var pageIndex in selectedIndices)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            progress?.Report(new OperationProgress(completed++, selectedIndices.Length));
             var page = pages[pageIndex];
             if (page.IsBlankPage)
             {

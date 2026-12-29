@@ -110,6 +110,7 @@ public sealed partial class MainWindow : Window
     private bool _isUpdatingSelectionFromThumbnail;
     private bool _isInitializingStyleBar;
     private bool _allowCloseWithoutPrompt;
+    private bool _isClosingInProgress;
     private int _pendingReadingPositionVersion;
     private DocumentTabViewModel? _pendingReadingPositionDoc;
     private bool _pendingReadingPositionDisableAnimation;
@@ -406,15 +407,19 @@ public sealed partial class MainWindow : Window
             WindowStateHelper.RestoreWindowState(_appWindow, _viewModel.Settings);
             ApplyAppearance(_viewModel.Settings.ColorTheme, _viewModel.Settings.ThemeMode);
             ApplySidebarVisibility();
+            await RestoreAfterCrashAsync();
             if (_viewModel.Settings.RememberBrowsingState)
             {
                 await _viewModel.RestoreBrowsingSessionAsync();
             }
 
-            _viewModel.CleanupHistoryBackups();
+            _viewModel.CleanupStaleHistoryBackups();
+            StartRecoveryAutoSave();
             RefreshRecentFilesUi();
             UpdateUiState();
 
+            // 啟動檔案在建構函式返回後才排入；等視窗載入完成再讀取，避免初始化較快時漏開
+            await WaitForXamlRootAsync();
             if (_queuedStartupFiles.Count > 0)
             {
                 var filesToOpen = _queuedStartupFiles.ToList();
@@ -438,34 +443,70 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        WindowStateHelper.CaptureWindowState(_appWindow, _viewModel.Settings);
         args.Cancel = true;
 
-        if (_viewModel.Settings.RememberBrowsingState)
+        // 連按關閉時只處理第一次，避免同時開啟兩個對話框
+        // 復原詢問尚未完成前關閉會清掉復原檔，因此一併忽略
+        if (_isClosingInProgress || _isRecoveryPending)
         {
-            CaptureActiveReadingPosition();
-            await _viewModel.SaveBrowsingSessionAsync();
-        }
-        else if (_viewModel.HasAnyUnsavedDocuments)
-        {
-            var dirtyDocs = _viewModel.Documents.Where(d => d.IsDirty).ToList();
-            foreach (var doc in dirtyDocs)
-            {
-                var canProceed = await ConfirmUnsavedChangesAsync(doc);
-                if (!canProceed)
-                {
-                    return;
-                }
-            }
+            return;
         }
 
-        await _viewModel.SaveSettingsAsync();
-        _viewModel.CleanupHistoryBackups();
-        _infoBarAutoHideTimer?.Stop();
-        _printHelper?.Dispose();
-        _printHelper = null;
-        _allowCloseWithoutPrompt = true;
-        Close();
+        if (_viewModel.IsBusy)
+        {
+            _viewModel.ShowInfo(_resourceService.GetString("InfoBusyCannotClose"));
+            return;
+        }
+
+        _isClosingInProgress = true;
+        try
+        {
+            WindowStateHelper.CaptureWindowState(_appWindow, _viewModel.Settings);
+
+            var sessionSaved = false;
+            if (_viewModel.Settings.RememberBrowsingState)
+            {
+                CaptureActiveReadingPosition();
+                sessionSaved = await _viewModel.SaveBrowsingSessionAsync();
+                if (!sessionSaved && _viewModel.HasAnyUnsavedDocuments)
+                {
+                    _viewModel.ShowError(_resourceService.GetString("ErrorSessionSaveFailed"));
+                }
+            }
+
+            if (!sessionSaved)
+            {
+                foreach (var doc in _viewModel.Documents.Where(d => d.IsDirty).ToList())
+                {
+                    if (!await ConfirmUnsavedChangesAsync(doc))
+                    {
+                        return;
+                    }
+                }
+
+                // 舊的瀏覽狀態已過時，避免下次啟動還原成較早的內容
+                _viewModel.ClearBrowsingSession();
+            }
+
+            await _viewModel.SaveSettingsAsync();
+            _recoveryTimer?.Stop();
+            await _viewModel.DiscardRecoveryAsync();
+            _viewModel.CleanupHistoryBackups();
+            _infoBarAutoHideTimer?.Stop();
+            _printHelper?.Dispose();
+            _printHelper = null;
+            _allowCloseWithoutPrompt = true;
+            Close();
+        }
+        catch (Exception ex)
+        {
+            // 任何一步失敗都保留視窗，避免遺失尚未儲存的內容
+            _logger.LogError(ex, "關閉視窗時發生錯誤。");
+        }
+        finally
+        {
+            _isClosingInProgress = false;
+        }
     }
 
     private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -508,6 +549,15 @@ public sealed partial class MainWindow : Window
 
             case nameof(MainViewModel.IsBusy):
                 LoadingOverlay.Visibility = _viewModel.IsBusy ? Visibility.Visible : Visibility.Collapsed;
+                UpdateBusyOverlay();
+                break;
+
+            case nameof(MainViewModel.IsOperationRunning):
+            case nameof(MainViewModel.BusyMessage):
+            case nameof(MainViewModel.BusyProgress):
+            case nameof(MainViewModel.IsBusyProgressIndeterminate):
+            case nameof(MainViewModel.CanCancelOperation):
+                UpdateBusyOverlay();
                 break;
 
             case nameof(MainViewModel.StatusMessage):
@@ -538,6 +588,22 @@ public sealed partial class MainWindow : Window
                 break;
         }
     }
+
+    private void UpdateBusyOverlay()
+    {
+        var running = _viewModel.IsOperationRunning;
+        BusyMessageText.Text = running ? _viewModel.BusyMessage : _resourceService.GetString("BusyDefault");
+        BusyProgressBar.Visibility = ToVisibility(running && !_viewModel.IsBusyProgressIndeterminate);
+        BusyProgressBar.Value = _viewModel.BusyProgress;
+        BusyCancelButton.Visibility = ToVisibility(running && _viewModel.CanCancelOperation);
+
+        // 作業期間停用選單與工具列（含快速鍵），避免同時變更文件
+        MainMenuBar.IsEnabled = !running;
+        MainCommandBar.IsEnabled = !running;
+        DocumentTabView.IsEnabled = !running;
+    }
+
+    private void BusyCancel_Click(object sender, RoutedEventArgs e) => _viewModel.CancelOperation();
 
     private void UpdateStatusInfoBar()
     {
@@ -582,6 +648,15 @@ public sealed partial class MainWindow : Window
         if (_subscribedDocument is not null)
         {
             _subscribedDocument.PropertyChanged -= ActiveDocument_PropertyChanged;
+
+            // 背景分頁不保留縮圖，切回時再渲染
+            if (!ReferenceEquals(_subscribedDocument, document))
+            {
+                foreach (var page in _subscribedDocument.Pages)
+                {
+                    page.ThumbnailImage = null;
+                }
+            }
         }
 
         _subscribedDocument = document;

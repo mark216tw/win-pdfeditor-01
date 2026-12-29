@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
+using Com.Mark.SimplePdfEditor.Helpers;
 using Com.Mark.SimplePdfEditor.Models;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -16,10 +17,7 @@ public sealed class PdfiumPdfRenderService : IPdfRenderService, IDisposable
 {
     private readonly PdfiumLibrary _pdfium;
     private readonly WinRtPdfRenderService _fallback;
-    private readonly LinkedList<string> _bgraLruOrder = new();
-    private readonly Dictionary<string, (LinkedListNode<string> Node, RenderedPageBitmap Bitmap)> _bgraCache = new(StringComparer.Ordinal);
-    private readonly object _cacheLock = new();
-    private readonly int _cacheCapacity;
+    private readonly ByteBudgetLruCache<RenderedPageBitmap> _bgraCache;
     private readonly ILogger<PdfiumPdfRenderService> _logger;
     private bool _disposed;
 
@@ -31,7 +29,10 @@ public sealed class PdfiumPdfRenderService : IPdfRenderService, IDisposable
     {
         _pdfium = pdfium;
         _fallback = fallback;
-        _cacheCapacity = Math.Max(8, options.Value.RenderCacheCapacity);
+        _bgraCache = new ByteBudgetLruCache<RenderedPageBitmap>(
+            Math.Max(8, options.Value.RenderCacheCapacity),
+            Math.Max(32, options.Value.RenderCacheMaxMegabytes) * 1024L * 1024L,
+            bitmap => bitmap.BgraPixels.LongLength);
         _logger = logger;
     }
 
@@ -50,7 +51,7 @@ public sealed class PdfiumPdfRenderService : IPdfRenderService, IDisposable
         var useCache = clampedWidth > 300u;
         var cacheKey = $"{filePath}|{pageIndex}|{clampedWidth}";
 
-        if (useCache && TryGetCachedBgra(cacheKey, out var cached))
+        if (useCache && _bgraCache.Get(cacheKey) is { } cached)
         {
             return cached;
         }
@@ -65,7 +66,7 @@ public sealed class PdfiumPdfRenderService : IPdfRenderService, IDisposable
 
             if (rendered is not null && useCache)
             {
-                AddToBgraCache(cacheKey, rendered);
+                _bgraCache.Add(cacheKey, rendered);
             }
 
             return rendered;
@@ -122,21 +123,8 @@ public sealed class PdfiumPdfRenderService : IPdfRenderService, IDisposable
         _pdfium.InvalidateFile(filePath);
         _fallback.InvalidateFile(filePath);
 
-        lock (_cacheLock)
-        {
-            var prefix = $"{filePath}|";
-            var keysToRemove = _bgraCache.Keys
-                .Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-
-            foreach (var key in keysToRemove)
-            {
-                if (_bgraCache.Remove(key, out var entry))
-                {
-                    _bgraLruOrder.Remove(entry.Node);
-                }
-            }
-        }
+        var prefix = $"{filePath}|";
+        _bgraCache.RemoveWhere(key => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
     }
 
     public void Dispose()
@@ -147,11 +135,7 @@ public sealed class PdfiumPdfRenderService : IPdfRenderService, IDisposable
         }
 
         _disposed = true;
-        lock (_cacheLock)
-        {
-            _bgraCache.Clear();
-            _bgraLruOrder.Clear();
-        }
+        _bgraCache.Clear();
     }
 
     private RenderedPageBitmap? RenderPageBgraInternal(
@@ -289,46 +273,5 @@ public sealed class PdfiumPdfRenderService : IPdfRenderService, IDisposable
             .AsTask(cancellationToken)
             .ConfigureAwait(false);
         return pngBytes;
-    }
-
-    private bool TryGetCachedBgra(string key, out RenderedPageBitmap bitmap)
-    {
-        lock (_cacheLock)
-        {
-            if (_bgraCache.TryGetValue(key, out var entry))
-            {
-                _bgraLruOrder.Remove(entry.Node);
-                _bgraLruOrder.AddFirst(entry.Node);
-                bitmap = entry.Bitmap;
-                return true;
-            }
-        }
-
-        bitmap = null!;
-        return false;
-    }
-
-    private void AddToBgraCache(string key, RenderedPageBitmap bitmap)
-    {
-        lock (_cacheLock)
-        {
-            if (_bgraCache.TryGetValue(key, out var existing))
-            {
-                _bgraLruOrder.Remove(existing.Node);
-                _bgraLruOrder.AddFirst(existing.Node);
-                _bgraCache[key] = (existing.Node, bitmap);
-                return;
-            }
-
-            var node = _bgraLruOrder.AddFirst(key);
-            _bgraCache[key] = (node, bitmap);
-
-            while (_bgraCache.Count > _cacheCapacity && _bgraLruOrder.Last is not null)
-            {
-                var oldestKey = _bgraLruOrder.Last.Value;
-                _bgraLruOrder.RemoveLast();
-                _bgraCache.Remove(oldestKey);
-            }
-        }
     }
 }

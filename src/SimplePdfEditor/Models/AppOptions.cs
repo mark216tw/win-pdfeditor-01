@@ -17,4 +17,6 @@ public sealed class AppOptions
     public double ZoomStep { get; set; } = 0.15;
 
     public int RenderCacheCapacity { get; set; } = 24;
+
+    public int RenderCacheMaxMegabytes { get; set; } = 256;
 }

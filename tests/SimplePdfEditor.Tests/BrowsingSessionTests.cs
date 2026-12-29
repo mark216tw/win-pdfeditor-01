@@ -207,7 +207,10 @@ public sealed class BrowsingSessionTests : IDisposable
         }
     }
 
-    private static MainViewModel CreateMainViewModel(UserSettings settings, IBrowsingSessionService sessionService)
+    internal static MainViewModel CreateMainViewModel(
+        UserSettings settings,
+        IBrowsingSessionService sessionService,
+        IRecoveryStore? recoveryStore = null)
     {
         return new MainViewModel(
             new PdfSharpEditService(NullLogger<PdfSharpEditService>.Instance),
@@ -221,7 +224,8 @@ public sealed class BrowsingSessionTests : IDisposable
             Options.Create(new AppOptions()),
             NullLogger<MainViewModel>.Instance,
             passwordStore: null,
-            browsingSessionService: sessionService);
+            browsingSessionService: sessionService,
+            recoveryStore: recoveryStore);
     }
 
     private sealed class StubPdfRenderService : IPdfRenderService
@@ -297,7 +301,7 @@ public sealed class BrowsingSessionTests : IDisposable
         public Task ExportRedactedPdfAsync(
             IReadOnlyList<PdfPageModel> pages,
             string outputPath,
-            CancellationToken cancellationToken = default) => Task.CompletedTask;
+            CancellationToken cancellationToken = default, IProgress<OperationProgress>? progress = null) => Task.CompletedTask;
 
         public Task ExportPageImageAsync(
             PdfPageModel page,
@@ -315,10 +319,10 @@ public sealed class BrowsingSessionTests : IDisposable
         public Task<IReadOnlyList<byte[]>> RenderPrintPagesAsync(
             IReadOnlyList<PdfPageModel> pages,
             uint widthPixels = 1600,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default, IProgress<OperationProgress>? progress = null) =>
             Task.FromResult<IReadOnlyList<byte[]>>([]);
 
-        public Task PrintAsync(IReadOnlyList<PdfPageModel> pages, CancellationToken cancellationToken = default) =>
+        public Task PrintAsync(IReadOnlyList<PdfPageModel> pages, CancellationToken cancellationToken = default, IProgress<OperationProgress>? progress = null) =>
             Task.CompletedTask;
 
         public void CleanupStaleTempDirectories()

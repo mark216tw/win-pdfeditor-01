@@ -64,7 +64,7 @@ public sealed class BrowsingSessionService : IBrowsingSessionService
         }
     }
 
-    public async Task SaveAsync(BrowsingSessionState session, CancellationToken cancellationToken = default)
+    public async Task<bool> SaveAsync(BrowsingSessionState session, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(session);
 
@@ -87,6 +87,7 @@ public sealed class BrowsingSessionService : IBrowsingSessionService
             }
 
             File.Move(tempPath, _sessionFilePath, overwrite: true);
+            return true;
         }
         catch (OperationCanceledException)
         {
@@ -96,6 +97,7 @@ public sealed class BrowsingSessionService : IBrowsingSessionService
         {
             _logger.LogError(ex, "儲存瀏覽狀態檔 {SessionPath} 失敗。", _sessionFilePath);
             TryDeleteFile(tempPath);
+            return false;
         }
     }
 

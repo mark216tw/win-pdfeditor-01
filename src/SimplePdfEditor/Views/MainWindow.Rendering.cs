@@ -1079,6 +1079,27 @@ public sealed partial class MainWindow : Window
         _thumbnailZoomRenderTimer.Start();
     }
 
+    private ListViewBase ActiveThumbnailList =>
+        _viewModel.IsPageBrowserMode ? PageBrowserGridView : ThumbnailListView;
+
+    /// <summary>只保留清單中已具現化項目的縮圖：進入可視範圍時渲染，回收時釋放。</summary>
+    private void ThumbnailList_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (args.Item is not PageThumbnailViewModel page)
+        {
+            return;
+        }
+
+        if (!args.InRecycleQueue)
+        {
+            ScheduleZoomedThumbnailRender();
+        }
+        else if (ReferenceEquals(sender, ActiveThumbnailList) || ActiveThumbnailList.ContainerFromItem(page) is null)
+        {
+            page.ThumbnailImage = null;
+        }
+    }
+
     private async Task RenderAllThumbnailsAsync()
     {
         _thumbnailRenderCts?.Cancel();
@@ -1108,6 +1129,7 @@ public sealed partial class MainWindow : Window
             }
 
             if (pageVm.Model.IsBlankPage
+                || ActiveThumbnailList.ContainerFromItem(pageVm) is null
                 || (pageVm.ThumbnailImage is not null
                     && pageVm.RenderedThumbnailWidth >= targetThumbnailWidth
                     && pageVm.RenderedThumbnailRotation == pageVm.Model.RotationDegrees))

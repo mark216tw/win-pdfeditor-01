@@ -30,6 +30,7 @@ public partial class App : Application
             .ConfigureLogging(logging =>
             {
                 logging.ClearProviders();
+                logging.AddProvider(new FileLoggerProvider());
 #if DEBUG
                 logging.AddDebug();
 #endif
@@ -52,6 +53,7 @@ public partial class App : Application
                 services.AddSingleton<IPdfTextService, PdfiumTextService>();
                 services.AddSingleton<IAnnotationStore, AnnotationStore>();
                 services.AddSingleton<IBrowsingSessionService, BrowsingSessionService>();
+                services.AddSingleton<IRecoveryStore, RecoveryStore>();
                 services.AddSingleton<IPageExportService, PageExportService>();
                 services.AddSingleton<IDocumentTextExportService, DocumentTextExportService>();
                 services.AddTransient<IDialogService, WinUiDialogService>();
@@ -59,6 +61,23 @@ public partial class App : Application
                 services.AddTransient<MainWindow>();
             })
             .Build();
+
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            LogCritical(args.ExceptionObject as Exception, "背景執行緒發生未處理的例外。");
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+            LogCritical(args.Exception, "背景工作發生未觀察到的例外。");
+    }
+
+    private void LogCritical(Exception? exception, string message)
+    {
+        try
+        {
+            _host.Services.GetService<ILogger<App>>()?.LogCritical(exception, "{Message}", message);
+        }
+        catch (ObjectDisposedException)
+        {
+            // 程式結束中，紀錄服務已釋放
+        }
     }
 
     public static T GetService<T>()

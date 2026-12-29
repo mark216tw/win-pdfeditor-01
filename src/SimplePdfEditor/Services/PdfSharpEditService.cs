@@ -68,7 +68,8 @@ public sealed class PdfSharpEditService : IPdfEditService
         IReadOnlyList<PdfPageModel> pages,
         string outputPath,
         CancellationToken cancellationToken = default,
-        bool flattenAnnotations = true)
+        bool flattenAnnotations = true,
+        IProgress<OperationProgress>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(pages);
         if (pages.Count == 0)
@@ -101,6 +102,7 @@ public sealed class PdfSharpEditService : IPdfEditService
                     for (var i = 0; i < pages.Count; i++)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
+                        progress?.Report(new OperationProgress(i, pages.Count));
                         var pageModel = pages[i];
 
                         PdfPage targetPage;
@@ -162,7 +164,11 @@ public sealed class PdfSharpEditService : IPdfEditService
                     }
 
                     ApplyPassword(outputDocument, password);
+                    progress?.Report(new OperationProgress(pages.Count, pages.Count));
                     outputDocument.Save(tempPath);
+
+                    // 寫入期間按下取消時，仍不覆寫目標檔案
+                    cancellationToken.ThrowIfCancellationRequested();
                 }
                 finally
                 {
@@ -231,6 +237,11 @@ public sealed class PdfSharpEditService : IPdfEditService
         {
             write(tempPath);
             File.Move(tempPath, outputPath, overwrite: true);
+        }
+        catch (OperationCanceledException)
+        {
+            TryDeleteFile(tempPath);
+            throw;
         }
         catch (Exception ex)
         {
@@ -356,7 +367,8 @@ public sealed class PdfSharpEditService : IPdfEditService
     public Task MergeFilesAsync(
         IReadOnlyList<string> inputFilePaths,
         string outputPath,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<OperationProgress>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(inputFilePaths);
         if (inputFilePaths.Count == 0)
@@ -382,9 +394,11 @@ public sealed class PdfSharpEditService : IPdfEditService
             {
                 using (var outputDocument = new PdfDocument())
                 {
+                    var completed = 0;
                     foreach (var inputPath in inputFilePaths)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
+                        progress?.Report(new OperationProgress(completed++, inputFilePaths.Count));
                         using var sourceDoc = OpenForImport(inputPath);
                         for (var i = 0; i < sourceDoc.PageCount; i++)
                         {
@@ -393,10 +407,17 @@ public sealed class PdfSharpEditService : IPdfEditService
                         }
                     }
 
+                    progress?.Report(new OperationProgress(inputFilePaths.Count, inputFilePaths.Count));
                     outputDocument.Save(tempPath);
                 }
 
+                cancellationToken.ThrowIfCancellationRequested();
                 File.Move(tempPath, outputPath, overwrite: true);
+            }
+            catch (OperationCanceledException)
+            {
+                TryDeleteFile(tempPath);
+                throw;
             }
             catch (Exception ex)
             {

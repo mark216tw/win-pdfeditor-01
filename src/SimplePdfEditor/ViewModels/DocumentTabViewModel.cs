@@ -20,6 +20,9 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
     public Guid TabId { get; } = Guid.NewGuid();
 
+    /// <summary>內容每次變動即遞增，用來判斷復原檔是否需要更新。</summary>
+    public int Revision { get; private set; }
+
     public ObservableCollection<PageThumbnailViewModel> Pages { get; } = [];
 
     [ObservableProperty]
@@ -597,6 +600,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
             return null;
         }
 
+        Revision++;
         var change = ApplySnapshot(previous);
         IsDirty = true;
         NotifyHistoryState();
@@ -611,6 +615,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
             return null;
         }
 
+        Revision++;
         var change = ApplySnapshot(next);
         IsDirty = true;
         NotifyHistoryState();
@@ -800,6 +805,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
     private void ApplySaved(string savedFilePath, IReadOnlyList<PdfPageModel> reloadedPages)
     {
+        Revision++;
         FilePath = savedFilePath;
         var keepIndex = Math.Clamp(SelectedPageIndex, 0, Math.Max(0, reloadedPages.Count - 1));
         RebuildPages(reloadedPages, reloadedPages.Count > 0 ? keepIndex : -1);
@@ -862,6 +868,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
     private void MarkDirty()
     {
+        Revision++;
         IsDirty = true;
         NotifyHistoryState();
     }

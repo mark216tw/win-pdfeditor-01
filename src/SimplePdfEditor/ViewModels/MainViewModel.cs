@@ -37,8 +37,10 @@ public sealed partial class MainViewModel : ObservableObject
         ILogger<MainViewModel> logger,
         IPdfPasswordStore? passwordStore = null,
         IBrowsingSessionService? browsingSessionService = null,
-        IDocumentTextExportService? documentTextExportService = null)
+        IDocumentTextExportService? documentTextExportService = null,
+        IRecoveryStore? recoveryStore = null)
     {
+        _recoveryStore = recoveryStore;
         _pdfEditService = pdfEditService;
         _pdfRenderService = pdfRenderService;
         _settingsService = settingsService;
@@ -261,7 +263,9 @@ public sealed partial class MainViewModel : ObservableObject
             .SelectMany(t => t.Pages ?? [])
             .Select(p => p.SourceFilePath)
             .OfType<string>()
-            .Where(HistoryBackupStore.IsBackup) ?? []);
+            .Where(HistoryBackupStore.IsBackup)
+            .Concat(Documents.SelectMany(d => d.GetBackupPaths()))
+            .ToList() ?? Documents.SelectMany(d => d.GetBackupPaths()).ToList());
         if (session is null || session.Tabs.Count == 0)
         {
             return;
@@ -283,21 +287,7 @@ public sealed partial class MainViewModel : ObservableObject
                     continue;
                 }
 
-                var tab = new DocumentTabViewModel(tabState.FilePath, tabState.Pages, _options.DefaultZoom);
-                tab.ZoomFactor = double.IsFinite(tabState.ZoomFactor)
-                    ? Math.Clamp(tabState.ZoomFactor, _options.MinZoom, _options.MaxZoom)
-                    : _options.DefaultZoom;
-                tab.SelectedPageIndex = Math.Clamp(tabState.SelectedPageIndex, 0, tab.PageCount - 1);
-                tab.ScrollAnchorPageIndex = tabState.ScrollAnchorPageIndex >= 0 && tabState.ScrollAnchorPageIndex < tab.PageCount
-                    ? tabState.ScrollAnchorPageIndex
-                    : -1;
-                tab.ScrollAnchorNormalizedX = double.IsFinite(tabState.ScrollAnchorNormalizedX)
-                    ? Math.Clamp(tabState.ScrollAnchorNormalizedX, 0.0, 1.0)
-                    : 0.0;
-                tab.ScrollAnchorNormalizedY = double.IsFinite(tabState.ScrollAnchorNormalizedY)
-                    ? Math.Clamp(tabState.ScrollAnchorNormalizedY, 0.0, 1.0)
-                    : 0.0;
-                tab.IsDirty = tabState.IsDirty;
+                var tab = CreateRestoredTab(tabState);
                 Documents.Add(tab);
                 if (i == session.ActiveTabIndex)
                 {
@@ -322,30 +312,21 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    public async Task SaveBrowsingSessionAsync(CancellationToken cancellationToken = default)
+    /// <summary>依設定寫入瀏覽狀態；回傳 false 代表目前內容並未保存下來。</summary>
+    public async Task<bool> SaveBrowsingSessionAsync(CancellationToken cancellationToken = default)
     {
         if (_browsingSessionService is null)
         {
-            return;
+            return false;
         }
 
         if (!Settings.RememberBrowsingState)
         {
             _browsingSessionService.Clear();
-            return;
+            return false;
         }
 
-        var tabs = Documents.Select(doc => new BrowsingSessionTab
-        {
-            FilePath = doc.FilePath,
-            SelectedPageIndex = doc.SelectedPageIndex,
-            ZoomFactor = doc.ZoomFactor,
-            IsDirty = doc.IsDirty,
-            ScrollAnchorPageIndex = doc.ScrollAnchorPageIndex,
-            ScrollAnchorNormalizedX = doc.ScrollAnchorNormalizedX,
-            ScrollAnchorNormalizedY = doc.ScrollAnchorNormalizedY,
-            Pages = doc.GetPageModels().Select(page => page.Clone()).ToList()
-        }).ToList();
+        var tabs = Documents.Select(CreateSessionTab).ToList();
 
         var session = new BrowsingSessionState
         {
@@ -355,7 +336,41 @@ public sealed partial class MainViewModel : ObservableObject
             Tabs = tabs
         };
 
-        await _browsingSessionService.SaveAsync(session, cancellationToken);
+        return await _browsingSessionService.SaveAsync(session, cancellationToken);
+    }
+
+    public void ClearBrowsingSession() => _browsingSessionService?.Clear();
+
+    private static BrowsingSessionTab CreateSessionTab(DocumentTabViewModel doc) => new()
+    {
+        FilePath = doc.FilePath,
+        SelectedPageIndex = doc.SelectedPageIndex,
+        ZoomFactor = doc.ZoomFactor,
+        IsDirty = doc.IsDirty,
+        ScrollAnchorPageIndex = doc.ScrollAnchorPageIndex,
+        ScrollAnchorNormalizedX = doc.ScrollAnchorNormalizedX,
+        ScrollAnchorNormalizedY = doc.ScrollAnchorNormalizedY,
+        Pages = doc.GetPageModels().Select(page => page.Clone()).ToList()
+    };
+
+    private DocumentTabViewModel CreateRestoredTab(BrowsingSessionTab tabState)
+    {
+        var tab = new DocumentTabViewModel(tabState.FilePath, tabState.Pages, _options.DefaultZoom);
+        tab.ZoomFactor = double.IsFinite(tabState.ZoomFactor)
+            ? Math.Clamp(tabState.ZoomFactor, _options.MinZoom, _options.MaxZoom)
+            : _options.DefaultZoom;
+        tab.SelectedPageIndex = Math.Clamp(tabState.SelectedPageIndex, 0, tab.PageCount - 1);
+        tab.ScrollAnchorPageIndex = tabState.ScrollAnchorPageIndex >= 0 && tabState.ScrollAnchorPageIndex < tab.PageCount
+            ? tabState.ScrollAnchorPageIndex
+            : -1;
+        tab.ScrollAnchorNormalizedX = double.IsFinite(tabState.ScrollAnchorNormalizedX)
+            ? Math.Clamp(tabState.ScrollAnchorNormalizedX, 0.0, 1.0)
+            : 0.0;
+        tab.ScrollAnchorNormalizedY = double.IsFinite(tabState.ScrollAnchorNormalizedY)
+            ? Math.Clamp(tabState.ScrollAnchorNormalizedY, 0.0, 1.0)
+            : 0.0;
+        tab.IsDirty = tabState.IsDirty;
+        return tab;
     }
 
     public Task<DocumentTabViewModel?> OpenDocumentAsync(string filePath, CancellationToken cancellationToken = default) =>
@@ -382,28 +397,10 @@ public sealed partial class MainViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            IReadOnlyList<PdfPageModel>? pages = null;
-            while (pages is null)
+            var pages = await LoadPagesWithPasswordAsync(filePath, passwordPrompt, cancellationToken);
+            if (pages is null)
             {
-                try
-                {
-                    pages = await _pdfEditService.LoadPagesAsync(filePath, cancellationToken);
-                }
-                catch (PdfPasswordRequiredException ex) when (passwordPrompt is not null && _passwordStore is not null)
-                {
-                    IsBusy = false;
-                    var password = await passwordPrompt(filePath, ex.IsIncorrectPassword);
-                    if (password is null)
-                    {
-                        _passwordStore.RemovePassword(filePath);
-                        return null;
-                    }
-
-                    _passwordStore.SetPassword(filePath, password);
-                    _pdfRenderService.InvalidateFile(filePath);
-                    _pdfTextService.InvalidateFile(filePath);
-                    IsBusy = true;
-                }
+                return null;
             }
 
             var restoredEditable = await _annotationStore.ApplyToPagesAsync(filePath, pages, cancellationToken);
@@ -425,7 +422,37 @@ public sealed partial class MainViewModel : ObservableObject
         }
         finally
         {
-            IsBusy = false;
+            IsBusy = IsOperationRunning;
+        }
+    }
+
+    /// <summary>載入頁面，需要密碼時反覆詢問；使用者取消時回傳 null。</summary>
+    private async Task<IReadOnlyList<PdfPageModel>?> LoadPagesWithPasswordAsync(
+        string filePath,
+        Func<string, bool, Task<string?>>? passwordPrompt,
+        CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            try
+            {
+                return await _pdfEditService.LoadPagesAsync(filePath, cancellationToken);
+            }
+            catch (PdfPasswordRequiredException ex) when (passwordPrompt is not null && _passwordStore is not null)
+            {
+                IsBusy = false;
+                var password = await passwordPrompt(filePath, ex.IsIncorrectPassword);
+                if (password is null)
+                {
+                    _passwordStore.RemovePassword(filePath);
+                    return null;
+                }
+
+                _passwordStore.SetPassword(filePath, password);
+                _pdfRenderService.InvalidateFile(filePath);
+                _pdfTextService.InvalidateFile(filePath);
+                IsBusy = true;
+            }
         }
     }
 
@@ -443,7 +470,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         var flatten = flattenAnnotations ?? !Settings.PreserveEditableAnnotations;
-        IsBusy = true;
+        using var operation = BeginOperation("BusySaving", cancellationToken);
         string? backupPath = null;
         var saved = false;
         try
@@ -457,7 +484,10 @@ public sealed partial class MainViewModel : ObservableObject
                 _passwordStore?.SetPassword(backupPath, _passwordStore.GetPassword(outputPath));
             }
 
-            var result = await _pdfEditService.SaveDocumentAsync(pagesToSave, outputPath, cancellationToken, flatten);
+            var result = await _pdfEditService.SaveDocumentAsync(pagesToSave, outputPath, operation.Token, flatten, operation.Progress);
+
+            // 檔案已寫入，後續重新載入不可再取消
+            CanCancelOperation = false;
             saved = true;
             _pdfRenderService.InvalidateFile(outputPath);
             _pdfTextService.InvalidateFile(outputPath);
@@ -471,7 +501,7 @@ public sealed partial class MainViewModel : ObservableObject
                 return true;
             }
 
-            var reloadedPages = await _pdfEditService.LoadPagesAsync(outputPath, cancellationToken);
+            var reloadedPages = await _pdfEditService.LoadPagesAsync(outputPath, CancellationToken.None);
             if (!flatten)
             {
                 for (var i = 0; i < reloadedPages.Count && i < pagesToSave.Count; i++)
@@ -497,6 +527,11 @@ public sealed partial class MainViewModel : ObservableObject
             StatusMessage = $"{document.FileName}（{_resourceService.GetString("StatusSaved")}）";
             return true;
         }
+        catch (OperationCanceledException)
+        {
+            ShowCancelled();
+            return false;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "儲存 PDF 失敗：{OutputPath}", outputPath);
@@ -510,7 +545,6 @@ public sealed partial class MainViewModel : ObservableObject
                 HistoryBackupStore.Delete(backupPath);
             }
 
-            IsBusy = false;
         }
     }
 
@@ -524,25 +558,26 @@ public sealed partial class MainViewModel : ObservableObject
             return false;
         }
 
-        IsBusy = true;
+        using var operation = BeginOperation("BusyExporting", cancellationToken);
         try
         {
-            await _pageExportService.ExportRedactedPdfAsync(document.GetPageModels(), outputPath, cancellationToken);
+            await _pageExportService.ExportRedactedPdfAsync(document.GetPageModels(), outputPath, operation.Token, operation.Progress);
             _pdfRenderService.InvalidateFile(outputPath);
             _pdfTextService.InvalidateFile(outputPath);
             _annotationStore.DeleteSidecar(outputPath);
             ShowInfo(_resourceService.GetString("StatusExportedRedacted"));
             return true;
         }
+        catch (OperationCanceledException)
+        {
+            ShowCancelled();
+            return false;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "安全塗黑匯出失敗：{OutputPath}", outputPath);
             ShowError(_resourceService.Format("ErrorSaveFailed", ex.Message));
             return false;
-        }
-        finally
-        {
-            IsBusy = false;
         }
     }
 
@@ -556,29 +591,31 @@ public sealed partial class MainViewModel : ObservableObject
             return false;
         }
 
-        IsBusy = true;
+        using var operation = BeginOperation("BusyExporting", cancellationToken);
         try
         {
             await _pdfEditService.SaveDocumentAsync(
                 document.GetPageModels(),
                 outputPath,
-                cancellationToken,
-                flattenAnnotations: true);
+                operation.Token,
+                flattenAnnotations: true,
+                operation.Progress);
             _pdfRenderService.InvalidateFile(outputPath);
             _pdfTextService.InvalidateFile(outputPath);
             _annotationStore.DeleteSidecar(outputPath);
             ShowInfo(_resourceService.GetString("StatusExportedFlattened"));
             return true;
         }
+        catch (OperationCanceledException)
+        {
+            ShowCancelled();
+            return false;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "匯出扁平化 PDF 失敗：{OutputPath}", outputPath);
             ShowError(_resourceService.Format("ErrorSaveFailed", ex.Message));
             return false;
-        }
-        finally
-        {
-            IsBusy = false;
         }
     }
 
@@ -592,25 +629,26 @@ public sealed partial class MainViewModel : ObservableObject
             return false;
         }
 
-        IsBusy = true;
+        using var operation = BeginOperation("BusyExporting", cancellationToken);
         try
         {
-            await _pdfEditService.SaveDocumentAsync(pages, outputPath, cancellationToken, flattenAnnotations: true);
+            await _pdfEditService.SaveDocumentAsync(pages, outputPath, operation.Token, flattenAnnotations: true, operation.Progress);
             _pdfRenderService.InvalidateFile(outputPath);
             _pdfTextService.InvalidateFile(outputPath);
             _annotationStore.DeleteSidecar(outputPath);
             ShowInfo(_resourceService.GetString("StatusExported"));
             return true;
         }
+        catch (OperationCanceledException)
+        {
+            ShowCancelled();
+            return false;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "匯出選取頁面失敗：{OutputPath}", outputPath);
             ShowError(_resourceService.Format("ErrorSaveFailed", ex.Message));
             return false;
-        }
-        finally
-        {
-            IsBusy = false;
         }
     }
 
@@ -636,22 +674,23 @@ public sealed partial class MainViewModel : ObservableObject
             return false;
         }
 
-        IsBusy = true;
+        using var operation = BeginOperation("BusyExporting", cancellationToken);
         try
         {
-            await _pageExportService.ExportPageImageAsync(page, outputPath, asJpeg, cancellationToken: cancellationToken);
+            await _pageExportService.ExportPageImageAsync(page, outputPath, asJpeg, cancellationToken: operation.Token);
             ShowInfo(_resourceService.GetString("StatusExportedImage"));
             return true;
+        }
+        catch (OperationCanceledException)
+        {
+            ShowCancelled();
+            return false;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "匯出頁面圖片失敗：{OutputPath}", outputPath);
             ShowError(_resourceService.Format("ErrorExportImageFailed", ex.Message));
             return false;
-        }
-        finally
-        {
-            IsBusy = false;
         }
     }
 
@@ -670,35 +709,39 @@ public sealed partial class MainViewModel : ObservableObject
             return false;
         }
 
-        IsBusy = true;
+        OperationScope? operation = null;
         try
         {
+            operation = BeginOperation("BusyExporting", cancellationToken);
             var prepared = await _documentTextExportService.PrepareAsync(
                 document.GetPageModels(),
                 pageIndices,
                 Path.GetFileNameWithoutExtension(document.FileName),
                 format,
-                cancellationToken);
+                operation.Token,
+                operation.Progress);
             if (!prepared.HasText)
             {
                 ShowInfo(_resourceService.GetString("InfoExportTextEmpty"));
                 return false;
             }
 
-            IsBusy = false;
+            operation.Dispose();
             var outputPath = await pickOutputPathAsync(format);
             if (string.IsNullOrWhiteSpace(outputPath))
             {
                 return false;
             }
 
-            IsBusy = true;
-            await _documentTextExportService.WriteAsync(prepared, outputPath, cancellationToken);
+            operation = BeginOperation("BusyExporting", cancellationToken);
+            CanCancelOperation = false;
+            await _documentTextExportService.WriteAsync(prepared, outputPath, CancellationToken.None);
             ShowInfo(_resourceService.GetString("StatusExportedText"));
             return true;
         }
         catch (OperationCanceledException)
         {
+            ShowCancelled();
             return false;
         }
         catch (Exception ex)
@@ -709,7 +752,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         finally
         {
-            IsBusy = false;
+            operation?.Dispose();
         }
     }
 
@@ -738,20 +781,21 @@ public sealed partial class MainViewModel : ObservableObject
             return null;
         }
 
-        IsBusy = true;
+        using var operation = BeginOperation("BusyPrinting", cancellationToken);
         try
         {
-            return await _pageExportService.RenderPrintPagesAsync(pages, cancellationToken: cancellationToken);
+            return await _pageExportService.RenderPrintPagesAsync(pages, cancellationToken: operation.Token, progress: operation.Progress);
+        }
+        catch (OperationCanceledException)
+        {
+            ShowCancelled();
+            return null;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "準備列印頁面影像失敗。");
             ShowError(_resourceService.Format("ErrorPrintFailed", ex.Message));
             return null;
-        }
-        finally
-        {
-            IsBusy = false;
         }
     }
 
@@ -779,22 +823,23 @@ public sealed partial class MainViewModel : ObservableObject
             return false;
         }
 
-        IsBusy = true;
+        using var operation = BeginOperation("BusyPrinting", cancellationToken);
         try
         {
-            await _pageExportService.PrintAsync(pages, cancellationToken);
+            await _pageExportService.PrintAsync(pages, operation.Token, operation.Progress);
             ShowInfo(_resourceService.GetString(allPages ? "StatusPrintAllSent" : "StatusPrintCurrentSent"));
             return true;
+        }
+        catch (OperationCanceledException)
+        {
+            ShowCancelled();
+            return false;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "列印 PDF 失敗。");
             ShowError(_resourceService.Format("ErrorPrintFailed", ex.Message));
             return false;
-        }
-        finally
-        {
-            IsBusy = false;
         }
     }
 
@@ -803,24 +848,26 @@ public sealed partial class MainViewModel : ObservableObject
         string outputPath,
         CancellationToken cancellationToken = default)
     {
-        IsBusy = true;
+        using var operation = BeginOperation("BusyMerging", cancellationToken);
         try
         {
-            await _pdfEditService.MergeFilesAsync(inputPaths, outputPath, cancellationToken);
+            await _pdfEditService.MergeFilesAsync(inputPaths, outputPath, operation.Token, operation.Progress);
+            operation.Dispose();
             _pdfRenderService.InvalidateFile(outputPath);
             await OpenDocumentAsync(outputPath, cancellationToken);
             ShowInfo(_resourceService.GetString("StatusMerged"));
             return true;
+        }
+        catch (OperationCanceledException)
+        {
+            ShowCancelled();
+            return false;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "合併 PDF 失敗：{OutputPath}", outputPath);
             ShowError(_resourceService.Format("ErrorMergeFailed", ex.Message));
             return false;
-        }
-        finally
-        {
-            IsBusy = false;
         }
     }
 
@@ -845,25 +892,26 @@ public sealed partial class MainViewModel : ObservableObject
             return false;
         }
 
-        IsBusy = true;
+        using var operation = BeginOperation("BusyExporting", cancellationToken);
         try
         {
             await _pdfEditService.ExportSinglePageAsync(
                 page,
                 outputPath,
-                cancellationToken);
+                operation.Token);
             ShowInfo(_resourceService.GetString("StatusExported"));
             return true;
+        }
+        catch (OperationCanceledException)
+        {
+            ShowCancelled();
+            return false;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "匯出單頁 PDF 失敗：{OutputPath}", outputPath);
             ShowError(_resourceService.Format("ErrorSaveFailed", ex.Message));
             return false;
-        }
-        finally
-        {
-            IsBusy = false;
         }
     }
 
@@ -945,6 +993,15 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>啟動時清除先前執行留下、且目前開啟的文件未引用的備份。</summary>
+    public void CleanupStaleHistoryBackups()
+    {
+        if (!Settings.RememberBrowsingState)
+        {
+            HistoryBackupStore.DeleteUnreferenced(Documents.SelectMany(d => d.GetBackupPaths()).ToList());
+        }
+    }
+
     public void CleanupHistoryBackups()
     {
         if (Settings.RememberBrowsingState)
@@ -991,6 +1048,8 @@ public sealed partial class MainViewModel : ObservableObject
         IsInfoBarOpen = true;
         InfoBarSequence++;
     }
+
+    private void ShowCancelled() => ShowInfo(_resourceService.GetString("StatusCancelled"));
 
     public void CloseNotification()
     {

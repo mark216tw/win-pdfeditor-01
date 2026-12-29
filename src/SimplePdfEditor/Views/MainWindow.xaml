@@ -22,7 +22,7 @@
         </Grid.RowDefinitions>
 
         <!-- 1. 系統選單列 -->
-        <MenuBar Grid.Row="0" Background="{ThemeResource AppSurfaceBrush}">
+        <MenuBar x:Name="MainMenuBar" Grid.Row="0" Background="{ThemeResource AppSurfaceBrush}">
             <MenuBarItem x:Uid="MenuFile">
                 <MenuFlyoutItem x:Uid="MenuFileOpen" Click="OpenFile_Click">
                     <MenuFlyoutItem.KeyboardAccelerators>
@@ -194,6 +194,7 @@
                 </Grid.ColumnDefinitions>
 
                 <CommandBar
+                    x:Name="MainCommandBar"
                     Grid.Column="0"
                     HorizontalAlignment="Left"
                     Background="Transparent"
@@ -791,6 +792,7 @@
 
                         <ListView
                             x:Name="ThumbnailListView"
+                            ContainerContentChanging="ThumbnailList_ContainerContentChanging"
                             Grid.Row="1"
                             SelectionMode="Extended"
                             CanReorderItems="True"
@@ -894,6 +896,7 @@
                     </Border>
                     <GridView
                         x:Name="PageBrowserGridView"
+                        ContainerContentChanging="ThumbnailList_ContainerContentChanging"
                         Grid.Row="1"
                         SelectionMode="Single"
                         IsItemClickEnabled="False"
@@ -1028,7 +1031,14 @@
                 Visibility="Collapsed">
                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
                     <ProgressRing IsActive="True" Width="44" Height="44" />
-                    <TextBlock x:Uid="LoadingText" Style="{StaticResource AppBodyTextStyle}" />
+                    <TextBlock x:Name="BusyMessageText" Style="{StaticResource AppBodyTextStyle}" HorizontalAlignment="Center" />
+                    <ProgressBar x:Name="BusyProgressBar" Width="260" Maximum="100" Visibility="Collapsed" />
+                    <Button
+                        x:Name="BusyCancelButton"
+                        x:Uid="BusyCancelButton"
+                        HorizontalAlignment="Center"
+                        Click="BusyCancel_Click"
+                        Visibility="Collapsed" />
                 </StackPanel>
             </Grid>
         </Grid>

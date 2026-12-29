@@ -4,6 +4,32 @@
 
 ---
 
+## 2026-12-29 - v1.23.0（可靠性、記憶體與進度回報）
+
+### 目標
+補上正式版錯誤紀錄、堵住關閉時的資料遺失、加入當機復原、限制記憶體用量、長作業可取消。
+
+### 變更
+- `FileLoggerProvider`；`App.xaml.cs` 另記錄背景執行緒與未觀察的 Task 例外。
+- 關閉流程防重入；`IBrowsingSessionService.SaveAsync` 改回傳成敗，失敗時詢問儲存。
+- `RecoveryStore`、`MainViewModel.Recovery.cs`、`Views/MainWindow.Recovery.cs`。
+- `ByteBudgetLruCache`；縮圖清單以 `ContainerContentChanging` 依具現化項目渲染與釋放。
+- `MainViewModel.Operations.cs`、忙碌遮罩進度列與取消；儲存／匯出／合併服務加入 `IProgress`。
+- 版本 `1.23.0`。
+
+### 問題與解法
+- 實機重複啟動發現啟動檔案偶爾未開啟：`InitializeWindowAsync` 同步完成時早於 `QueueStartupFiles` → 讀取佇列前先等 `RootGrid.Loaded`。
+
+### 驗證
+- Debug x64 建置 0 警告 0 錯誤；`dotnet test` 179 項通過；`dotnet format --verify-no-changes` 通過。
+- 實機（12 頁測試 PDF，UI Automation）：旋轉後寫出復原檔、強制結束、重啟詢問並復原、連按關閉不閃退、不儲存後復原檔移除；連續啟動 8 次皆開啟檔案；側欄捲到末頁與頁面瀏覽模式縮圖正常。
+- 未實機操作：進度列與取消按鈕、有密碼檔案的復原、記憶體用量量測。
+
+### 待辦／已知限制
+- 列印仍先把所有頁面轉成影像放在記憶體。
+- OCR 沿用原有進度對話框。
+- ARM64 未實測。
+
 ## 2026-12-29 - v1.22.0（儲存正確性與介面改善）
 
 ### 目標

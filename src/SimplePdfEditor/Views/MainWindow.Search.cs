@@ -464,6 +464,11 @@ public sealed partial class MainWindow : Window
 
     private async void RootGrid_KeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (_viewModel.IsBusy)
+        {
+            return;
+        }
+
         var ctrlDown = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
             .HasFlag(CoreVirtualKeyStates.Down);
         var altDown = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu)

@@ -69,7 +69,9 @@ public sealed class PageExportService : IPageExportService
                 Directory.CreateDirectory(directory);
             }
 
-            await File.WriteAllBytesAsync(outputPath, outputBytes, cancellationToken).ConfigureAwait(false);
+            // 開始寫入後不接受取消，避免留下不完整的檔案
+            cancellationToken.ThrowIfCancellationRequested();
+            await File.WriteAllBytesAsync(outputPath, outputBytes, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
@@ -81,7 +83,8 @@ public sealed class PageExportService : IPageExportService
     public async Task ExportRedactedPdfAsync(
         IReadOnlyList<PdfPageModel> pages,
         string outputPath,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<OperationProgress>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(pages);
         if (pages.Count == 0 || string.IsNullOrWhiteSpace(outputPath))
@@ -104,6 +107,8 @@ public sealed class PageExportService : IPageExportService
             var images = new List<ImagePdfPage>(sizes.Count);
             for (var i = 0; i < sizes.Count; i++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+                progress?.Report(new OperationProgress(i, sizes.Count));
                 var width = sizes[i].BaseWidthPoints;
                 var pixels = (uint)Math.Clamp(Math.Round(width * dotsPerInch / 72.0), 800.0, 3600.0);
                 var png = await _pdfRenderService.RenderPageAsync(tempPdf, i, pixels, cancellationToken)
@@ -122,6 +127,7 @@ public sealed class PageExportService : IPageExportService
                 .Where(p => !p.IsBlankPage)
                 .Select(p => _passwordStore?.GetPassword(p.SourceFilePath!))
                 .FirstOrDefault(p => !string.IsNullOrEmpty(p));
+            progress?.Report(new OperationProgress(sizes.Count, sizes.Count));
             await _pdfEditService.SaveImagePagesAsync(images, outputPath, password, cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -155,7 +161,8 @@ public sealed class PageExportService : IPageExportService
 
     public async Task PrintAsync(
         IReadOnlyList<PdfPageModel> pages,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<OperationProgress>? progress = null)
     {
         var tempPdf = await CreatePrintPdfAsync(pages, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
@@ -179,7 +186,8 @@ public sealed class PageExportService : IPageExportService
     public async Task<IReadOnlyList<byte[]>> RenderPrintPagesAsync(
         IReadOnlyList<PdfPageModel> pages,
         uint widthPixels = 1600,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<OperationProgress>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(pages);
         if (pages.Count == 0)
@@ -201,6 +209,7 @@ public sealed class PageExportService : IPageExportService
             for (var i = 0; i < pages.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                progress?.Report(new OperationProgress(i, pages.Count));
                 var pngBytes = await _pdfRenderService.RenderPageAsync(
                     tempPdf,
                     i,

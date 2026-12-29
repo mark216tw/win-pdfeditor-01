@@ -17,12 +17,14 @@ public interface IPageExportService
 
     Task PrintAsync(
         IReadOnlyList<Models.PdfPageModel> pages,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        IProgress<OperationProgress>? progress = null);
 
     Task<IReadOnlyList<byte[]>> RenderPrintPagesAsync(
         IReadOnlyList<Models.PdfPageModel> pages,
         uint widthPixels = 1600,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        IProgress<OperationProgress>? progress = null);
 
     void CleanupStaleTempDirectories();
 
@@ -32,5 +34,6 @@ public interface IPageExportService
     Task ExportRedactedPdfAsync(
         IReadOnlyList<PdfPageModel> pages,
         string outputPath,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        IProgress<OperationProgress>? progress = null);
 }
